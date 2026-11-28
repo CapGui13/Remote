@@ -436,6 +436,13 @@ impl Client {
         if config::is_incoming_only() && !is_switch_sides_back(conn_type, &interface).await {
             bail!("Incoming only mode");
         }
+        // Remote uses the configured private ID server; raw IP/domain access
+        // lacks the same rendezvous identity binding.
+        if crate::common::is_remote_profile()
+            && (hbb_common::is_ip_str(peer) || hbb_common::is_domain_port_str(peer))
+        {
+            bail!("Remote requires an ID on the configured private server");
+        }
         // to-do: remember the port for each peer, so that we can retry easier
         if hbb_common::is_ip_str(peer) {
             return Ok((
@@ -472,6 +479,9 @@ impl Client {
         } else {
             (peer, "", key, token)
         };
+        if crate::common::is_remote_profile() && !other_server.is_empty() {
+            bail!("Remote does not allow alternate ID servers in peer IDs");
+        }
         let (rendezvous_server, servers, contained) = if other_server.is_empty() {
             crate::get_rendezvous_server(1_000).await
         } else {
@@ -488,6 +498,13 @@ impl Client {
                 (check_port(other_server, RENDEZVOUS_PORT), Vec::new(), true)
             }
         };
+
+        if crate::common::is_remote_profile()
+            && (!crate::common::remote_private_endpoint(&rendezvous_server)
+                || !crate::common::remote_private_server_key(key))
+        {
+            bail!("Remote requires a private ID server and its public key");
+        }
 
         // Same relay gate as the v6 socket below: under any forced relay the v6 punch cannot
         // be used, so probing v6 reachability is wasted work on every such connection.
@@ -5369,6 +5386,11 @@ pub mod peer_online {
     async fn create_online_stream() -> ResultType<Stream> {
         let (rendezvous_server, _servers, _contained) =
             crate::get_rendezvous_server(READ_TIMEOUT).await;
+        if crate::common::is_remote_profile()
+            && !crate::common::remote_private_endpoint(&rendezvous_server)
+        {
+            bail!("Remote requires a private ID server");
+        }
         let tmp: Vec<&str> = rendezvous_server.split(":").collect();
         if tmp.len() != 2 {
             bail!("Invalid server address: {}", rendezvous_server);

@@ -1816,6 +1816,12 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
   Widget build(BuildContext context) {
     super.build(context);
     return ListView(controller: scrollController, children: [
+      if (!isWeb && appName == 'Remote')
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(translate('remote_private_network_hint'),
+              style: Theme.of(context).textTheme.bodyMedium),
+        ),
       _lock(locked, 'Unlock Network Settings', () {
         locked = false;
         setState(() => {});

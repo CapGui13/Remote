@@ -1,4 +1,4 @@
-name: Remote - Windows x64 identity candidate
+name: Remote - Windows x64 private candidate
 on:
   workflow_dispatch:
   push:
@@ -10,6 +10,7 @@ on:
       - 'src/**'
       - 'flutter/**'
       - 'res/msi/**'
+      - 'scripts/remote/**'
 
 permissions:
   contents: read
@@ -411,6 +412,11 @@ jobs:
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
           mv $msi.FullName ../../SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
           sha256sum ../../SignOutput/rustdesk-*.msi
+      - name: Audit MSI identity and administrative extraction
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem ./SignOutput/*.msi | Select-Object -First 1
+          ./scripts/remote/Test-RemoteMsi.ps1 -MsiPath $msi.FullName -ExpectedExe ./rustdesk/Remote.exe -ReportDir ./SignOutput
       - name: Prepare preview provenance
         shell: pwsh
         run: |
@@ -423,7 +429,8 @@ jobs:
             'Primary native and MSI identity now targets Remote; shared components remain under audit.'
             'Do not install on a machine with RustDesk installed: cohabitation not yet validated.'
             'Unsigned packages; use isolated authorized test machines only.'
-            'Private relay and physical unattended-access tests are not validated.'
+            'Private ID-server policy is implemented; actual network and unattended-access tests remain unvalidated.'
+            'MSI administrative extraction is tested; service installation and reboot require a dedicated VM.'
             "Source commit: $env:GITHUB_SHA"
             "Workflow run: $env:GITHUB_RUN_ID"
           ) | Set-Content ./SignOutput/PREVIEW.txt -Encoding utf8
@@ -441,7 +448,7 @@ jobs:
       - name: Upload unsigned baseline packages
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: remote-windows-x64-identity-candidate-unsigned
+          name: remote-windows-x64-private-candidate-unsigned
           path: ./SignOutput/*
           if-no-files-found: error
           retention-days: 14

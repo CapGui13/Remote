@@ -3,7 +3,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("desk_tip", "Your desktop can be accessed with this ID and password."),
         ("connecting_status", "Connecting to the RustDesk network..."),
-        ("remote_public_server_warning", "Public server active — configure a private server"),
+        ("remote_public_server_warning", "Private server required"),
+        ("remote_connect_computer", "Connect to a computer"),
+        ("remote_connection_hint", "Enter your computer's Remote ID. Both PCs need the private server and its public key configured."),
+        ("remote_private_network_hint", "Remote requires a private ID/Relay server: enter its private or VPN IPv4 address and public key. Account API and direct IP connections are disabled in this preview."),
         ("not_ready_status", "Not ready. Please check your connection"),
         ("ID/Relay Server", "ID/Relay server"),
         ("id_change_tip", "Only a-z, A-Z, 0-9, - (dash) and _ (underscore) characters allowed. The first letter must be a-z, A-Z. Length between 6 and 16."),

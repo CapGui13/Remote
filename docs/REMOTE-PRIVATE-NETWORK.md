@@ -22,3 +22,6 @@ Installer la préversion uniquement sur des machines de test autorisées, sans R
 Références : https://rustdesk.com/docs/en/self-host/rustdesk-server-oss/docker/ ; https://rustdesk.com/docs/en/self-host/client-configuration/ ; https://github.com/rustdesk/rustdesk-server/blob/master/docs/environment-variables.md .
 
 État : fichiers de déploiement et tests de configuration préparés. Aucun serveur n'a été déployé ; aucune adresse, clé ni compte VPN n'a été configuré.
+
+## Profil privé renforcé (candidat suivant)
+Remote limite les chemins de connexion ID et d'enregistrement inspectés aux adresses IPv4 privées numériques (RFC1918/CGNAT) et exige une clé publique de serveur distincte de celle d'amont pour ces connexions. Les identifiants avec serveur alternatif, l'accès IP brut, le serveur IP direct, les vérifications de mise à jour amont et l'API de compte sont désactivés dans ce profil. Les adresses de domaine, l'IPv6 et les serveurs Pro ne sont pas pris en charge par ce candidat. La validation de tous les chemins (notamment adresse de relais fournie par le serveur, trafic annexe et reconnexion) reste à réaliser en environnement contrôlé. Ce n'est pas une garantie d'étanchéité réseau ; le VPN et les ACL/pare-feu restent obligatoires.

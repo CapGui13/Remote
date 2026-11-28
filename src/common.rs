@@ -760,6 +760,9 @@ async fn test_nat_type_() -> ResultType<bool> {
     log::info!("Testing nat ...");
     let start = std::time::Instant::now();
     let server1 = Config::get_rendezvous_server();
+    if is_remote_profile() && !remote_private_endpoint(&server1) {
+        return Ok(false);
+    }
     let server2 = crate::increase_port(&server1, -1);
     let mut msg_out = RendezvousMessage::new();
     let serial = Config::get_serial();
@@ -824,6 +827,12 @@ pub async fn get_rendezvous_server(ms_timeout: u64) -> (String, Vec<String>, boo
         .drain(..)
         .map(|x| socket_client::check_port(x, config::RENDEZVOUS_PORT))
         .collect();
+    if is_remote_profile() {
+        b.retain(|host| remote_private_endpoint(host));
+        if !remote_private_endpoint(&a) {
+            a = b.first().cloned().unwrap_or_default();
+        }
+    }
     let c = if b.contains(&a) {
         b = b.drain(..).filter(|x| x != &a).collect();
         true
@@ -870,6 +879,9 @@ async fn test_rendezvous_server_() {
     }
     let mut futs = Vec::new();
     for host in servers {
+        if is_remote_profile() && !remote_private_endpoint(&host) {
+            continue;
+        }
         futs.push(tokio::spawn(async move {
             let tm = std::time::Instant::now();
             if socket_client::connect_tcp(
@@ -1198,6 +1210,9 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    if is_remote_profile() {
+        return Err(anyhow!("Remote preview does not use upstream software updates"));
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -1253,6 +1268,31 @@ pub fn is_rustdesk() -> bool {
     hbb_common::config::APP_NAME.read().unwrap().eq("RustDesk")
 }
 
+/// Remote's initial private-network profile: numeric IPv4 addresses in the
+/// RFC1918 or shared VPN range, optionally followed by a nonzero port.
+pub fn is_remote_profile() -> bool {
+    get_app_name() == "Remote"
+}
+
+pub fn remote_private_endpoint(endpoint: &str) -> bool {
+    let (host, port) = match endpoint.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (endpoint, None),
+    };
+    if port.is_some_and(|port| port.parse::<u16>().map_or(true, |port| port == 0)) {
+        return false;
+    }
+    let Ok(ip) = host.parse::<std::net::Ipv4Addr>() else {
+        return false;
+    };
+    let [a, b, _, _] = ip.octets();
+    ip.is_private() || (a == 100 && (64..=127).contains(&b))
+}
+
+pub fn remote_private_server_key(key: &str) -> bool {
+    !key.is_empty() && key != config::RS_PUB_KEY && get_rs_pk(key).is_some()
+}
+
 #[inline]
 pub fn get_uri_prefix() -> String {
     format!("{}://", get_app_name().to_lowercase())
@@ -1289,7 +1329,9 @@ pub fn get_custom_rendezvous_server(custom: String) -> String {
 
 #[inline]
 pub fn get_api_server(api: String, custom: String) -> String {
-    if Config::no_register_device() {
+    if Config::no_register_device() || is_remote_profile() {
+        // This profile targets the private OSS relay only, not the public
+        // account/address-book API or a separately hosted Pro API.
         return "".to_owned();
     }
     let mut res = get_api_server_(api, custom);
@@ -3285,6 +3327,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_remote_private_endpoint() {
+        for endpoint in ["10.0.0.2", "172.16.0.5:21116", "192.168.1.1", "100.64.10.20:21116", "100.127.0.1"] {
+            assert!(remote_private_endpoint(endpoint), "{endpoint}");
+        }
+        for endpoint in ["", "0.0.0.0", "127.0.0.1", "8.8.8.8", "100.128.0.1", "rs-ny.rustdesk.com", "10.0.0.2:0", "10.0.0.2:65536", "10.0.0.2:21116/path", "http://10.0.0.2", "::1"] {
+            assert!(!remote_private_endpoint(endpoint), "{endpoint}");
+        }
+    }
+
+    #[test]
+    fn test_remote_private_server_key() {
+        assert!(!remote_private_server_key(""));
+        assert!(!remote_private_server_key(config::RS_PUB_KEY));
+        assert!(!remote_private_server_key("invalid"));
+        assert!(remote_private_server_key("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="));
     }
 
     #[test]

@@ -354,7 +354,14 @@ impl RendezvousMediator {
                 let servers = Config::get_rendezvous_servers();
                 SHOULD_EXIT.store(false, Ordering::SeqCst);
                 MANUAL_RESTARTED.store(false, Ordering::SeqCst);
+                let remote_key_ok = !crate::common::is_remote_profile()
+                    || crate::common::remote_private_server_key(&crate::get_key(true).await);
                 for host in servers.clone() {
+                    if crate::common::is_remote_profile()
+                        && (!remote_key_ok || !crate::common::remote_private_endpoint(&host))
+                    {
+                        continue;
+                    }
                     let server = server.clone();
                     let timeout = timeout.clone();
                     futs.push(tokio::spawn(async move {
@@ -1411,7 +1418,7 @@ async fn direct_server(server: ServerPtr) {
     let mut listener = None;
     let mut port = 0;
     loop {
-        let disabled = !option2bool(
+        let disabled = crate::common::is_remote_profile() || !option2bool(
             OPTION_DIRECT_SERVER,
             &Config::get_option(OPTION_DIRECT_SERVER),
         ) || option2bool("stop-service", &Config::get_option("stop-service"));
