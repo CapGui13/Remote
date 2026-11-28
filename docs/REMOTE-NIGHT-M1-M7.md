@@ -1,0 +1,24 @@
+# Remote — chantier nocturne M1 à M7 (29 novembre 2026)
+
+Base vérifiée : 169ae8342e569e58afccd41c0619c6379d3f9712. CI fonctionnelle 46195671634 et Windows 46195671601 réussies. Le transport TLS est encore un prototype loopback ; ne pas assimiler les tests de laboratoire à une session bureau réelle.
+
+Objectif : un seul programme Windows sur chaque PC autorisé, configuration initiale explicite, accès ultérieur authentifié sans intervention locale. Oracle envisagé mais non provisionné.
+
+| Mission | Critères | État au départ |
+|---|---|---|
+| M1 | Enrôlement explicite d'appareils autorisés, identité unique et liaison certificat/ID, gestion des erreurs et absence de doublons ; pas d'inscription anonyme. | À faire |
+| M2 | Identité du service Windows : vérifier jeton effectif et droits de stockage, séparation utilisateur/service, tests du stockage et de la révocation. Indiquer les tests LocalSystem/redémarrage restant à faire. Ne pas modifier de machine réelle. | À faire |
+| M3 | Éprouver en laboratoire le transport natif avec les interfaces de session du moteur ; conserver authentification du pair et de la session, contrôle d'accès, chiffrement et protections Windows. Aucun repli silencieux. Ne pas activer un chemin OCI public avant validation complète. | À faire |
+| M4 | Cycle de vie des certificats : autorisation explicite, expiration, renouvellement, révocation durable ; tests positifs et négatifs avec identités fictives. | À faire |
+| M5 | Interface de configuration initiale claire : état, erreurs, action explicite, réinitialisation/révocation ; pas de secret dans les logs. | À faire |
+| M6 | Revoir installateur/désinstallation, préservation de l'identité et retrait explicite, tests de packaging sans modifier une machine réelle. | À faire |
+| M7 | Audit et durcissement du candidat serveur : isolation administration, quotas, délais, contrôle des destinations, liaison identité/autorisation, absence de secrets et de ports publics ; tests isolés. Pas de déploiement. | À faire |
+
+## Méthode
+Reprendre les commits et résultats CI à chaque passage. Regrouper les lots cohérents pour éviter des compilations redondantes. Commits atomiques avec vérification du SHA parent. Conserver les tests négatifs et signaler les erreurs réelles ; aucun test masqué ni déclaration de réussite sans preuve. Actualiser ce document à chaque passage (commit, fichiers, tests, état M1–M7, prochains travaux et blocages). Ne pas fusionner vers master, ne pas publier de release, ne pas acheter/provisionner Oracle, ne pas exposer de service public. Toute intégration non validée reste désactivée. Ne pas modifier les réglages de démarrage ou les protections de machines réelles. Si une mission est bloquée, avancer sur les tâches indépendantes. Les tests de laboratoire emploient des identités et données fictives, jamais de véritables sessions ou données d'un tiers. Ne pas attendre de micro-validation.
+
+## Journal
+- Initialisation : base et CI vérifiées. M1–M7 non validées. Les issues GitHub sont désactivées ; ce document tient lieu de suivi.
+
+## Rapport final
+Pour M1–M7 distinguer CODE / TESTS PASSÉS / RESTE À VALIDER / BLOQUÉ, donner liens des runs, SHA, artefact s'il existe. Les tests réels M8–M12 ne sont pas déclarés faits. Finir par M1–M7 DÉFINITIVEMENT VALIDÉES : OUI/NON.
