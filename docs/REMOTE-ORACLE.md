@@ -1,0 +1,23 @@
+# Remote — cible Oracle Cloud Always Free
+
+Décision utilisateur : un seul logiciel Windows sur chaque PC, aucun compte externe sur l'hôte contrôlé, aucun VPN séparé, aucun abonnement. Accès permanent uniquement après autorisation initiale explicite et authentification. La cible OCI remplace le déploiement VPN privé comme architecture utilisateur, mais l'ancienne branche reste utilisable comme référence de test.
+
+## Provisionnement (à faire dans le compte du propriétaire)
+- Compte Oracle Cloud Free Tier, sans passage à Pay As You Go. Région d'origine européenne, à choisir selon disponibilité ; les instances Always Free sont limitées à la région d'origine.
+- Une instance Ubuntu LTS Always Free Eligible, VM.Standard.A1.Flex, maximum 2 OCPU / 12 Go de RAM, volume de démarrage 50 Go. Alternative VM.Standard.E2.1.Micro AMD, 1 Go de RAM. Vérifier la capacité et les quotas actuels dans la console avant création.
+- Une IPv4 publique, vérifier son éligibilité gratuite. Aucun load balancer, service payant ou option de stockage supplémentaire. Vérifier la facture estimée à zéro avant validation.
+- Authentification SSH par clé uniquement, accès SSH limité à l'adresse de l'administrateur. Ne pas mettre les clés privées, jetons, OCID ou secrets dans le dépôt. Garder les ports d'application fermés tant que le profil public n'a pas passé la recette de sécurité.
+- Conserver sauvegarde chiffrée hors dépôt et procédure de restauration. OCI peut récupérer les instances gratuites inactives ; surveiller l'état et les quotas sans créer de trafic artificiel.
+
+## Blocage technique de publication
+Le candidat Windows du run 46135910468 impose des adresses RFC1918/CGNAT et ne peut pas se connecter tel quel à une IPv4 publique OCI. Ne pas supprimer globalement ce garde-fou. Préparer un profil OCI distinct, acceptant uniquement l'endpoint de notre instance explicitement provisionnée, avec ancrage de confiance à sa clé publique vérifiée et sans repli vers des serveurs tiers. Vérifier tous les chemins de connexion, les adresses de relais, la négociation authentifiée et chiffrée, les échecs de clé et le refus des modes non sécurisés. La clé publique du serveur n'est pas un secret ni une autorisation d'accès au poste ; prévoir également un contrôle de l'utilisation du relais et une authentification forte, révocable, propre à chaque appareil. Conserver les protections Windows et les avertissements de session. Ne pas exposer l'infrastructure publiquement avant validation de ces contrôles.
+- Tester d'abord le serveur et le client dans un environnement isolé. Le smoke test existant valide uniquement le cycle de vie serveur 1.1.16 sur Linux amd64, pas une session cliente ni ARM. Vérifier l'archive arm64 officielle et son SHA-256, tester sur l'instance avant ouverture réseau.
+- Après recette et provisionnement, intégrer le serveur et sa clé publique dans le profil de distribution Remote ; aucun mot de passe permanent ni clé privée intégrée au binaire.
+- Tester sur deux PC autorisés, y compris authentification incorrecte, révocation, redémarrage, coupure serveur, changement d'adresse et désinstallation. Aucune fusion ou release avant validation.
+
+## Sources
+- https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
+- https://www.oracle.com/fr/cloud/free/
+- https://rustdesk.com/docs/en/self-host/client-configuration/
+
+État : choix et plan de migration enregistrés. Aucun compte Oracle connecté, aucune instance créée, aucun endpoint configuré, aucun service publié. Aucun changement du code Windows dans ce lot.
