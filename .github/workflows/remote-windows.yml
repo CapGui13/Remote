@@ -6,6 +6,10 @@ on:
       - remote/windows-v1
     paths:
       - '.github/workflows/remote-windows.yml'
+      - 'deploy/remote-server/**'
+      - 'src/**'
+      - 'flutter/**'
+      - 'res/msi/**'
 
 permissions:
   contents: read
