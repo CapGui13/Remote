@@ -21,3 +21,7 @@ Le candidat Windows du run 46135910468 impose des adresses RFC1918/CGNAT et ne p
 - https://rustdesk.com/docs/en/self-host/client-configuration/
 
 État : choix et plan de migration enregistrés. Aucun compte Oracle connecté, aucune instance créée, aucun endpoint configuré, aucun service publié. Aucun changement du code Windows dans ce lot.
+
+
+## Développement hors compte Oracle
+Le module `src/remote_endpoint.rs` contient la future politique de destination et de clé publique épinglées : IPv4 publique numérique unique, ports de rôle fixes (21115, 21116, 21117), aucune adresse de substitution et aucune clé d'amont. Ses six tests unitaires sont sans trafic réseau. Le module n'est pas encore activé dans le routage de production ; aucun endpoint réel ni profil de distribution n'existe. En parallèle, la négociation d'identité côté client Remote refuse désormais les replis vers une session dont l'identité distante ne peut pas être vérifiée ; deux tests Rust ciblés contrôlent le refus et l'acceptation. Le test ne prouve pas encore toutes les protections côté hôte et tous les transports. La CI Windows et la CI de validation fonctionnelle doivent confirmer ces changements avant toute distribution. Le provisionnement, l'intégration complète dans chaque chemin réseau et la recette physique restent nécessaires.

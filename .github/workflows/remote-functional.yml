@@ -7,9 +7,22 @@ on:
     paths:
       - '.github/workflows/remote-functional.yml'
       - 'qa/remote/**'
+      - 'src/remote_endpoint.rs'
 permissions:
   contents: read
 jobs:
+  pinned-server-policy:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test exact destination and trust-root policy without network
+        shell: bash
+        run: |
+          rustc --edition 2021 --test src/remote_endpoint.rs -o "$RUNNER_TEMP/remote-endpoint-tests"
+          "$RUNNER_TEMP/remote-endpoint-tests"
   isolated-server:
     runs-on: ubuntu-22.04
     timeout-minutes: 12

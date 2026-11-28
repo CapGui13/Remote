@@ -1675,6 +1675,20 @@ impl Client {
         key: &str,
         conn: &mut Stream,
     ) -> ResultType<Option<Vec<u8>>> {
+        Self::secure_connection_with_policy(
+            peer_id, signed_id_pk, key, conn, crate::common::is_remote_profile(),
+        ).await
+    }
+
+    // Remote never starts an unauthenticated peer session. Keep upstream
+    // legacy behavior for the non-Remote profile.
+    async fn secure_connection_with_policy(
+        peer_id: &str,
+        signed_id_pk: Vec<u8>,
+        key: &str,
+        conn: &mut Stream,
+        require_verified_peer: bool,
+    ) -> ResultType<Option<Vec<u8>>> {
         let rs_pk = get_rs_pk(if key.is_empty() {
             config::RS_PUB_KEY
         } else {
@@ -1707,6 +1721,9 @@ impl Client {
         let sign_pk = match sign_pk {
             Some(v) => v,
             None => {
+                if require_verified_peer {
+                    bail!("Remote requires a verified peer identity");
+                }
                 // No trusted peer identity (key-less deployment, or a blob that does not verify
                 // under our root), so no fingerprint binding is possible. Fall through like TCP's
                 // non-secure path with is_secured() false: bailing would only move the session to
@@ -1765,15 +1782,15 @@ impl Client {
                                     },
                                 )?;
                             } else {
-                                if is_webrtc {
-                                    bail!("WebRTC handshake id mismatch (possible MITM)");
+                                if is_webrtc || require_verified_peer {
+                                    bail!("Peer handshake id mismatch (possible MITM)");
                                 }
                                 log::error!("Handshake failed: sign failure");
                                 conn.send(&Message::new()).await?;
                             }
                         } else {
-                            if is_webrtc {
-                                bail!("WebRTC peer identity could not be verified (refusing unbound channel)");
+                            if is_webrtc || require_verified_peer {
+                                bail!("Peer identity could not be verified (refusing unbound channel)");
                             }
                             // fall back to non-secure connection in case pk mismatch
                             log::info!("pk mismatch, fall back to non-secure");
@@ -1782,15 +1799,15 @@ impl Client {
                             conn.send(&msg_out).await?;
                         }
                     } else {
-                        if is_webrtc {
-                            bail!("WebRTC handshake received an unexpected message type");
+                        if is_webrtc || require_verified_peer {
+                            bail!("Peer handshake received an unexpected message type");
                         }
                         log::error!("Handshake failed: invalid message type");
                         conn.send(&Message::new()).await?;
                     }
                 } else {
-                    if is_webrtc {
-                        bail!("WebRTC handshake received a malformed message");
+                    if is_webrtc || require_verified_peer {
+                        bail!("Peer handshake received a malformed message");
                     }
                     log::error!("Handshake failed: invalid message format");
                     conn.send(&Message::new()).await?;
@@ -5934,6 +5951,36 @@ mod kx_tests {
         conn.send(&test_delay(1)).await.unwrap();
         let decrypted = matches!(conn.next().await, Some(Ok(b)) if delay_in(&b) == Some(2));
         (seen.await.unwrap(), decrypted)
+    }
+
+    #[tokio::test]
+    async fn test_remote_strict_peer_policy_rejects_missing_or_wrong_identity() {
+        let (rs_pk, rs_sk) = sign::gen_keypair();
+        let (host, signed_id_pk, _seen) = controlled_stub(KX_VERSION_LATEST, None, rs_sk).await;
+        let mut conn = connect_tcp(host, 3000).await.unwrap();
+        let key = crate::encode64(rs_pk.0);
+        assert!(Client::secure_connection_with_policy(
+            "different-peer", signed_id_pk, &key, &mut conn, true,
+        ).await.is_err());
+        assert!(!conn.is_secured());
+        assert!(Client::secure_connection_with_policy(
+            PEER_ID, Vec::new(), &key, &mut conn, true,
+        ).await.is_err());
+        assert!(!conn.is_secured());
+    }
+
+    #[tokio::test]
+    async fn test_remote_strict_peer_policy_accepts_verified_identity() {
+        let (rs_pk, rs_sk) = sign::gen_keypair();
+        let (host, signed_id_pk, seen) = controlled_stub(KX_VERSION_LATEST, None, rs_sk).await;
+        let mut conn = connect_tcp(host, 3000).await.unwrap();
+        let result = Client::secure_connection_with_policy(
+            PEER_ID, signed_id_pk, &crate::encode64(rs_pk.0), &mut conn, true,
+        ).await.unwrap();
+        assert!(result.is_some() && conn.is_secured());
+        conn.send(&test_delay(1)).await.unwrap();
+        assert!(matches!(conn.next().await, Some(Ok(b)) if delay_in(&b) == Some(2)));
+        assert!(seen.await.unwrap().decrypted);
     }
 
     #[tokio::test]

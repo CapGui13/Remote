@@ -21,6 +21,9 @@ mod rendezvous_mediator;
 pub use self::rendezvous_mediator::*;
 /// cbindgen:ignore
 pub mod common;
+// OCI endpoint policy is intentionally not activated until provisioning and integration tests.
+#[allow(dead_code)]
+mod remote_endpoint;
 #[cfg(not(any(target_os = "ios")))]
 pub mod ipc;
 #[cfg(not(any(
