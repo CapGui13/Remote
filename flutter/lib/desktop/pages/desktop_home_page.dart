@@ -24,6 +24,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 import '../widgets/button.dart';
+import '../widgets/remote_brand.dart';
 
 class DesktopHomePage extends StatefulWidget {
   const DesktopHomePage({Key? key}) : super(key: key);
@@ -87,7 +88,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         ),
       Align(
         alignment: Alignment.center,
-        child: loadLogo(),
+        child: isWindows && !bind.isCustomClient()
+            ? RemoteBrand(attribution: translate('powered_by_me'))
+            : loadLogo(),
       ),
       buildTip(context),
       if (!isOutgoingOnly) buildIDBoard(context),

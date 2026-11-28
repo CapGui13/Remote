@@ -1,4 +1,4 @@
-name: Remote - Windows x64 baseline
+name: Remote - Windows x64 preview
 on:
   workflow_dispatch:
   push:
@@ -317,6 +317,11 @@ jobs:
               Write-Host "Ingore the printer driver error."
           }
 
+      - name: Test Flutter branding and existing connection UI
+        working-directory: flutter
+        shell: pwsh
+        run: flutter test --no-pub test/remote_brand_test.dart test/id_formatter_test.dart test/request_approval_menu_test.dart
+
       - name: Run the Rust tests
         # x86_64 only: the tests are the same code on arm64, and that runner is the slow one.
         shell: bash
@@ -382,10 +387,26 @@ jobs:
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
           mv $msi.FullName ../../SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
           sha256sum ../../SignOutput/rustdesk-*.msi
+      - name: Prepare preview provenance
+        shell: pwsh
+        run: |
+          $packages = Get-ChildItem ./SignOutput -File
+          foreach ($package in $packages) {
+            Rename-Item -LiteralPath $package.FullName -NewName ($package.Name -replace '^rustdesk-', 'remote-preview-')
+          }
+          @(
+            'REMOTE PREVIEW - NOT A PRODUCTION RELEASE'
+            'Upstream engine and MSI/service identity remain RustDesk.'
+            'Do not install over an existing RustDesk installation.'
+            'Unsigned packages; use isolated authorized test machines only.'
+            'Private relay and physical unattended-access tests are not validated.'
+            "Source commit: $env:GITHUB_SHA"
+            "Workflow run: $env:GITHUB_RUN_ID"
+          ) | Set-Content ./SignOutput/PREVIEW.txt -Encoding utf8
       - name: Verify and hash Windows packages
         shell: pwsh
         run: |
-          $files = Get-ChildItem ./SignOutput -File
+          $files = Get-ChildItem ./SignOutput -File | Where-Object { $_.Extension -in '.exe', '.msi' }
           if (@($files | Where-Object Extension -eq '.exe').Count -ne 1 -or @($files | Where-Object Extension -eq '.msi').Count -ne 1) {
             throw 'Expected exactly one EXE and one MSI.'
           }
@@ -396,7 +417,7 @@ jobs:
       - name: Upload unsigned baseline packages
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: remote-windows-x64-baseline-unsigned
+          name: remote-windows-x64-preview-unsigned
           path: ./SignOutput/*
           if-no-files-found: error
           retention-days: 14
