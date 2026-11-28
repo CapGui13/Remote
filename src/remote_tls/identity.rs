@@ -11,6 +11,42 @@ use zeroize::{Zeroize, Zeroizing};
 const MAX_SECRET: usize = 64 * 1024;
 const MAX_PROTECTED: usize = 128 * 1024;
 const ENTROPY: &[u8] = b"Remote.DeviceTLS.PrivateKey.v1";
+const USER_STORE_ENTROPY: &[u8] = b"Remote.DeviceTLS.UserBundle.v1";
+const SERVICE_STORE_ENTROPY: &[u8] = b"Remote.DeviceTLS.ServiceBundle.v1";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IdentityScope { User, Service }
+
+impl IdentityScope {
+    fn entropy(self) -> &'static [u8] {
+        match self {
+            Self::User => USER_STORE_ENTROPY,
+            Self::Service => SERVICE_STORE_ENTROPY,
+        }
+    }
+
+    /// Check process identity, not merely elevation. The service path is
+    /// reserved for LocalSystem. A real integration must additionally reject
+    /// impersonated thread contexts and validate the storage ACL.
+    pub(crate) fn check_process(self) -> io::Result<()> {
+        let system = crate::platform::is_process_running_as_system(std::process::id())
+            .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "cannot verify process identity"))?;
+        if system != (self == Self::Service) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "incorrect identity scope"));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn protect_bundle(scope: IdentityScope, data: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
+    scope.check_process()?;
+    protect_with_entropy(data, scope.entropy())
+}
+
+pub(crate) fn unprotect_bundle(scope: IdentityScope, data: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
+    scope.check_process()?;
+    unprotect_with_entropy(data, scope.entropy())
+}
 
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -51,11 +87,15 @@ impl Drop for Output {
 /// Same Windows user context only. Explicit caller supplies the private key.
 /// Does not grant access to any desktop or configure unattended access.
 pub(crate) fn protect_key(key: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
+    protect_with_entropy(key, ENTROPY)
+}
+
+fn protect_with_entropy(key: &[u8], context: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
     if key.is_empty() || key.len() > MAX_SECRET {
         return Err(invalid("invalid key length"));
     }
     let mut secret = Zeroizing::new(key.to_vec());
-    let mut entropy = ENTROPY.to_vec();
+    let mut entropy = context.to_vec();
     let mut input = blob(&mut secret);
     let mut purpose = blob(&mut entropy);
     let mut out = Output::new();
@@ -68,11 +108,15 @@ pub(crate) fn protect_key(key: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
 }
 
 pub(crate) fn unprotect_key(protected: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
+    unprotect_with_entropy(protected, ENTROPY)
+}
+
+fn unprotect_with_entropy(protected: &[u8], context: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
     if protected.is_empty() || protected.len() > MAX_PROTECTED {
         return Err(invalid("invalid protected key length"));
     }
     let mut input_data = Zeroizing::new(protected.to_vec());
-    let mut entropy = ENTROPY.to_vec();
+    let mut entropy = context.to_vec();
     let mut input = blob(&mut input_data);
     let mut purpose = blob(&mut entropy);
     let mut out = Output::new();
@@ -87,6 +131,20 @@ pub(crate) fn unprotect_key(protected: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bundle_entropy_separates_contexts() {
+        let protected = protect_with_entropy(b"test bundle", USER_STORE_ENTROPY).unwrap();
+        assert_eq!(unprotect_with_entropy(&protected, USER_STORE_ENTROPY).unwrap().as_slice(), b"test bundle");
+        assert!(unprotect_with_entropy(&protected, SERVICE_STORE_ENTROPY).is_err());
+    }
+
+    #[test]
+    fn process_scope_cannot_be_substituted() {
+        let system = crate::platform::is_process_running_as_system(std::process::id()).unwrap();
+        assert_eq!(IdentityScope::Service.check_process().is_ok(), system);
+        assert_eq!(IdentityScope::User.check_process().is_ok(), !system);
+    }
+
     #[test]
     fn current_user_roundtrip() {
         let key = b"synthetic DPAPI test; not a private key";
