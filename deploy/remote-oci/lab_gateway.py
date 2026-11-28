@@ -10,7 +10,7 @@ import socket
 import ssl
 import struct
 import subprocess
-from lab_identity import registration_allowed
+from lab_identity import registration_allowed, parse
 
 MAX_DATAGRAM = 65507
 MAX_CONNECTIONS = 32
@@ -74,7 +74,7 @@ async def race(*coros):
 
 class LabGateway:
     """Fixed roles, per-device certificates, and revocation of active lab streams."""
-    def __init__(self, ctx, allowed, backend_ip="127.0.0.1", tcp_ports=None, udp_port=21116, registration_ids=None, ledger=None):
+    def __init__(self, ctx, allowed, backend_ip="127.0.0.1", tcp_ports=None, udp_port=21116, registration_ids=None, ledger=None, relay_pairs=None, relay_key=None):
         addr = ipaddress.ip_address(backend_ip)
         if addr.version != 4:
             raise ValueError("lab backend must be IPv4")
@@ -98,6 +98,19 @@ class LabGateway:
         self.registration_ids = None if registration_ids is None else dict(registration_ids)
         if self.registration_ids is not None and (set(self.registration_ids) != self.allowed or len(set(self.registration_ids.values())) != len(self.allowed)):
             raise ValueError("registration identities must be unique and explicitly authorized")
+        # The real-server laboratory accepts only explicitly prepared test
+        # operations. Generic echo-server tests remain separate.
+        self.relay_pairs = None if relay_pairs is None else {k: frozenset(v) for k, v in relay_pairs.items()}
+        self.relay_key = relay_key
+        self.relay_claims = set()
+        if self.relay_pairs is not None:
+            if ledger is None or not isinstance(relay_key, bytes) or len(relay_key) != 44:
+                raise ValueError("invalid test relay policy")
+            if any(not isinstance(k, bytes) or len(k) != 36 or len(v) != 2 or not v <= self.allowed
+                   for k, v in self.relay_pairs.items()):
+                raise ValueError("invalid test relay pairing")
+        elif not addr.is_loopback:
+            raise ValueError("real server lab needs explicit test relay policy")
         self.backend_ip = str(addr)
         self.tcp_ports = dict(TCP_ROLES if tcp_ports is None else tcp_ports)
         if set(self.tcp_ports) != set(TCP_ROLES):
@@ -152,7 +165,7 @@ class LabGateway:
                 while self.authorized(fp):
                     await asyncio.sleep(0.25)
             if role in self.tcp_ports:
-                await race(self.tcp(reader, writer, self.tcp_ports[role]), monitor())
+                await race(self.tcp(reader, writer, role, fp), monitor())
             elif role == UDP_ROLE:
                 await race(self.udp(reader, writer, fp), monitor())
         except (OSError, TimeoutError, asyncio.IncompleteReadError, ValueError):
@@ -161,9 +174,43 @@ class LabGateway:
             self.active.pop(writer, None)
             await close_writer(writer)
 
-    async def tcp(self, reader, writer, port):
+    async def approved_test_frame(self, reader, role, fp):
+        first = await asyncio.wait_for(reader.readexactly(1), 3)
+        count = (first[0] & 3) + 1
+        header = first + await asyncio.wait_for(reader.readexactly(count - 1), 3)
+        size = int.from_bytes(header, "little") >> 2
+        if not 0 < size <= 1024:
+            raise ValueError("invalid laboratory frame length")
+        payload = await asyncio.wait_for(reader.readexactly(size), 3)
+        # Exact wire encoding for the one permitted ID test request.
+        if role == 2:
+            if payload != b"\xa2\x01\x00":
+                raise ValueError("unsupported ID test operation")
+        elif role == 3:
+            outer = parse(payload)
+            if set(outer) != {18} or not isinstance(outer[18], bytes):
+                raise ValueError("unsupported relay test operation")
+            request = parse(outer[18])
+            if set(request) != {2, 6} or not isinstance(request[2], bytes) or request[6] != self.relay_key:
+                raise ValueError("invalid relay test request")
+            pair = request[2]
+            if fp not in self.relay_pairs.get(pair, ()) or (pair, fp) in self.relay_claims:
+                raise ValueError("unapproved or duplicate test relay participant")
+            if not all(self.authorized(device) for device in self.relay_pairs[pair]):
+                raise ValueError("test relay participant not authorized")
+            self.relay_claims.add((pair, fp))
+        else:
+            raise ValueError("unsupported test role")
+        return header + payload
+
+    async def tcp(self, reader, writer, role, fp):
+        prefix = b""
+        if self.relay_pairs is not None:
+            prefix = await self.approved_test_frame(reader, role, fp)
+        if not self.authorized(fp):
+            raise ValueError("device authorization expired")
         backend_reader, backend_writer = await asyncio.wait_for(
-            asyncio.open_connection(self.backend_ip, port, local_addr=self.source), 3)
+            asyncio.open_connection(self.backend_ip, self.tcp_ports[role], local_addr=self.source), 3)
         self.backend_opens += 1
         async def pump(src, dst):
             while True:
@@ -173,7 +220,14 @@ class LabGateway:
                 dst.write(data)
                 await asyncio.wait_for(dst.drain(), TIMEOUT)
         try:
-            await race(pump(reader, backend_writer), pump(backend_reader, writer))
+            if prefix:
+                backend_writer.write(prefix)
+                await asyncio.wait_for(backend_writer.drain(), 3)
+            if self.relay_pairs is not None and role == 2:
+                # A single bounded request, no further arbitrary client data.
+                await pump(backend_reader, writer)
+            else:
+                await race(pump(reader, backend_writer), pump(backend_reader, writer))
         finally:
             await close_writer(backend_writer)
 

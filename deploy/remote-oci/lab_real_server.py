@@ -84,7 +84,11 @@ async def run(state):
         ledger = LabLedger.create(root / 'authorizations.json')
         for fingerprint, peer in identities.items():
             ledger.enroll(fingerprint, peer.decode('ascii'), int(time.time()) + 600)
-        gateway = LabGateway(server_context(ca, *cert), identities, backend_ip=LAB_ALIAS, registration_ids=identities, ledger=ledger)
+        native_pair = str(uuid.uuid4()).encode()
+        python_pair = str(uuid.uuid4()).encode()
+        pairs = {native_pair: {fp(native_device[0]), fp(b[0])}, python_pair: {fp(a[0]), fp(b[0])}}
+        gateway = LabGateway(server_context(ca, *cert), identities, backend_ip=LAB_ALIAS, registration_ids=identities, ledger=ledger,
+                             relay_pairs=pairs, relay_key=public_key)
         port = await gateway.start()
         writers = []
         async def open_role(identity, role):
@@ -96,6 +100,13 @@ async def run(state):
             await writer.drain()
             return reader, writer
         try:
+            # Even an enrolled third device cannot claim another test pairing.
+            reader, writer = await open_role(a, 3)
+            writer.write(frame(field(18, field(2, native_pair) + field(6, public_key))))
+            await writer.drain()
+            if await asyncio.wait_for(reader.read(1), 3) != b"" or gateway.backend_opens != 0:
+                raise AssertionError("unapproved relay participant reached backend")
+            print("PASS: unrelated enrolled certificate cannot claim lab relay pairing", flush=True)
             native = os.environ.get("REMOTE_NATIVE_LAB")
             if native:
                 # The files are ephemeral. No private material enters the logs or repository.
@@ -103,7 +114,11 @@ async def run(state):
                 for pem, der in ((ca, der_ca), (native_device[0], der_cert)):
                     subprocess.run(["openssl", "x509", "-in", str(pem), "-outform", "DER", "-out", str(der)], check=True)
                 subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", str(native_device[1]), "-outform", "DER", "-out", str(der_key)], check=True)
-                proc = await asyncio.create_subprocess_exec(native, f"127.0.0.1:{port}", str(der_ca), str(der_cert), str(der_key))
+                b_cert, b_key = root / "b.der", root / "b-key.der"
+                subprocess.run(["openssl", "x509", "-in", str(b[0]), "-outform", "DER", "-out", str(b_cert)], check=True)
+                subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", str(b[1]), "-outform", "DER", "-out", str(b_key)], check=True)
+                proc = await asyncio.create_subprocess_exec(native, f"127.0.0.1:{port}", str(der_ca), str(der_cert), str(der_key),
+                                                            str(b_cert), str(b_key), native_pair.decode(), public_key.decode())
                 if await asyncio.wait_for(proc.wait(), 20) != 0:
                     raise RuntimeError("native TLS protocol checks failed")
             else:
@@ -147,8 +162,7 @@ async def run(state):
 
             # Real hbbr pairs two laboratory connections and forwards inert
             # bytes in both directions. No application-control messages.
-            pairing = str(uuid.uuid4()).encode()
-            request = frame(field(18, field(2, pairing) + field(6, public_key)))
+            request = frame(field(18, field(2, python_pair) + field(6, public_key)))
             ra, wa = await open_role(a, 3)
             wa.write(request)
             await wa.drain()
