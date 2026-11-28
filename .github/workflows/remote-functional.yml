@@ -1,0 +1,76 @@
+name: Remote - functional server validation
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - remote/windows-v1
+    paths:
+      - '.github/workflows/remote-functional.yml'
+      - 'qa/remote/**'
+permissions:
+  contents: read
+jobs:
+  isolated-server:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Download pinned upstream server and verify SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/remote-server-bin" "$RUNNER_TEMP/remote-qa"
+          curl --fail --show-error --silent --location --retry 3 --max-time 120 \
+            https://github.com/rustdesk/rustdesk-server/releases/download/1.1.16/rustdesk-server-linux-amd64.zip \
+            -o "$RUNNER_TEMP/remote-server.zip"
+          echo "0565c41affe6c3f409b0bddfaf5a24ccbf3f64f5f8e3fec250b69a0d5f6bdbcf  $RUNNER_TEMP/remote-server.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/remote-server.zip" -d "$RUNNER_TEMP/remote-server-bin"
+          hbbs=$(find "$RUNNER_TEMP/remote-server-bin" -type f -name hbbs -print -quit)
+          hbbr=$(find "$RUNNER_TEMP/remote-server-bin" -type f -name hbbr -print -quit)
+          test -n "$hbbs" && test -n "$hbbr"
+          mkdir -p "$RUNNER_TEMP/remote-executables"
+          install -m 755 "$hbbs" "$RUNNER_TEMP/remote-executables/hbbs"
+          install -m 755 "$hbbr" "$RUNNER_TEMP/remote-executables/hbbr"
+      - name: Run real server without any external network route
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo unshare --net bash -euc '
+            ip link set lo up
+            ip address add 10.77.0.1/32 dev lo
+            exec runuser -u "$1" -- python3 "$2" "$3" "$4"
+          ' _ "$(id -un)" "$GITHUB_WORKSPACE/qa/remote/server_smoke.py" "$RUNNER_TEMP/remote-executables" "$RUNNER_TEMP/remote-qa/SERVER-SMOKE.json"
+      - name: Upload non-sensitive results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: remote-server-functional-report
+          path: ${{ runner.temp }}/remote-qa/SERVER-SMOKE.json
+          if-no-files-found: warn
+          retention-days: 14
+  windows-diagnostic-check:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Run read-only diagnostic on clean Windows
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'remote-windows-diagnostic.json'
+          ./qa/remote/Test-RemoteReadiness.ps1 -ReportPath $report
+          $r = Get-Content -Raw $report | ConvertFrom-Json
+          if ($r.remote_service_present -or $r.remote_executable_present) {
+            throw 'Unexpected Remote installation on clean runner'
+          }
+          if ($r.network_checks -ne 'NOT REQUESTED') { throw 'Unexpected network probe' }
+      - name: Upload diagnostic self-test
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: remote-windows-diagnostic-selftest
+          path: ${{ runner.temp }}/remote-windows-diagnostic.json
+          if-no-files-found: error
+          retention-days: 14
