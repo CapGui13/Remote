@@ -15,6 +15,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 
 import '../../common.dart';
+import '../widgets/remote_quick_actions.dart';
 import '../../common/formatter/id_formatter.dart';
 import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
@@ -230,7 +231,8 @@ class _ConnectionPageState extends State<ConnectionPage>
     if (_idController.text.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final lastRemoteId = await bind.mainGetLastRemoteId();
-        if (lastRemoteId != _idController.id) {
+        if (!mounted) return;
+        if (_idController.id.isEmpty && lastRemoteId != _idController.id) {
           setState(() {
             _idController.id = lastRemoteId;
           });
@@ -573,6 +575,15 @@ class _ConnectionPageState extends State<ConnectionPage>
                     child: Text(translate("Connect")),
                   ),
                 ),
+                if (appName == 'Remote')
+                  RemoteFavoriteAction(
+                    id: _idController,
+                    label: translate('Add to Favorites'),
+                    load: () async => (await bind.mainGetFav()).toList(),
+                    save: (ids) async { await bind.mainStoreFav(favs: ids); },
+                    onResult: (ok) => showToast(translate(ok
+                        ? 'remote_favorite_saved' : 'remote_favorite_failed')),
+                  ),
                 const SizedBox(width: 8),
                 Container(
                   height: 28.0,

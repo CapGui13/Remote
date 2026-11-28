@@ -25,6 +25,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 import '../widgets/button.dart';
 import '../widgets/remote_brand.dart';
+import '../widgets/remote_quick_actions.dart';
 
 class DesktopHomePage extends StatefulWidget {
   const DesktopHomePage({Key? key}) : super(key: key);
@@ -95,6 +96,17 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       buildTip(context),
       if (!isOutgoingOnly) buildIDBoard(context),
       if (!isOutgoingOnly) buildPasswordBoard(context),
+      if (isWindows && appName == 'Remote' && !isOutgoingOnly &&
+          !bind.isDisableSettings())
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: RemoteAccessGuide(
+            heading: translate('remote_unattended_title'),
+            description: translate('remote_unattended_home'),
+            actionLabel: translate('Configure'),
+            onOpen: () => DesktopSettingPage.switch2page(SettingsTabKey.safety),
+          ),
+        ),
       FutureBuilder<Widget>(
         future: Future.value(
             Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),
@@ -138,14 +150,19 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           children: [
             Column(
               children: [
-                SingleChildScrollView(
-                  controller: _leftPaneScrollController,
-                  child: Column(
-                    key: _childKey,
-                    children: children,
+                if (isIncomingOnly)
+                  SingleChildScrollView(
+                    controller: _leftPaneScrollController,
+                    child: Column(key: _childKey, children: children),
+                  )
+                else
+                  Expanded(
+                    child: SingleChildScrollView(
+                      controller: _leftPaneScrollController,
+                      child: Column(key: _childKey, children: children),
+                    ),
                   ),
-                ),
-                Expanded(child: Container())
+                if (isIncomingOnly) Expanded(child: Container())
               ],
             ),
             if (isOutgoingOnly)

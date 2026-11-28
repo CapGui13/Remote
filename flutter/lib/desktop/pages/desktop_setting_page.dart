@@ -1421,6 +1421,12 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
 
           final isApproveModeFixed = isOptionFixed(kOptionApproveMode);
           return _Card(title: 'Password', children: [
+            if (isWindows && appName == 'Remote')
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Text(translate('remote_unattended_settings'),
+                    style: Theme.of(context).textTheme.bodySmall),
+              ),
             ComboBox(
               enabled: !locked && !isApproveModeFixed,
               keys: modeKeys,

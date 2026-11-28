@@ -1,0 +1,85 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_hbb/desktop/widgets/remote_quick_actions.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('favorite ID is normalized without accepting network targets', () {
+    expect(remoteFavoriteId('123 456 789'), '123456789');
+    expect(remoteFavoriteId('my-PC_2'), 'my-PC_2');
+    for (final id in ['', ' ', '1.2.3.4', 'peer@server', 'https://x',
+      '123:21116', 'a/b', 'a\\b', 'a\n2', List.filled(65, 'a').join()]) {
+      expect(remoteFavoriteId(id), isNull, reason: id);
+    }
+  });
+
+  test('adding a favorite keeps existing IDs and is idempotent', () {
+    final original = ['123', '456'];
+    expect(addRemoteFavorite(original, '789'), ['123', '456', '789']);
+    expect(addRemoteFavorite(original, '123'), original);
+    expect(original, ['123', '456']);
+    expect(() => addRemoteFavorite(original, 'a@b'), throwsArgumentError);
+  });
+
+  testWidgets('empty input disabled; explicit click saves ID once',
+      (tester) async {
+    final controller = TextEditingController();
+    final favorites = <String>['456'];
+    var writes = 0;
+    final results = <bool>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+        RemoteFavoriteAction(
+          id: controller, label: 'Favorite',
+          load: () async => [...favorites],
+          save: (ids) async { writes++; favorites..clear()..addAll(ids); },
+          onResult: results.add,
+        ))));
+    expect(tester.widget<IconButton>(find.byType(IconButton)).onPressed, isNull);
+    controller.text = '123 456';
+    await tester.pump();
+    await tester.tap(find.byType(IconButton));
+    await tester.pumpAndSettle();
+    expect(favorites, ['456', '123456']);
+    expect(results, [true]);
+    await tester.tap(find.byType(IconButton));
+    await tester.pumpAndSettle();
+    expect(writes, 1);
+    expect(results, [true, true]);
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
+  });
+
+  testWidgets('failed native save is reported', (tester) async {
+    final controller = TextEditingController(text: '123');
+    final results = <bool>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+        RemoteFavoriteAction(
+          id: controller, label: 'Favorite',
+          load: () async => [],
+          save: (_) async => throw StateError('write failed'),
+          onResult: results.add,
+        ))));
+    await tester.tap(find.byType(IconButton));
+    await tester.pumpAndSettle();
+    expect(results, [false]);
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('access guide works at 180px in ${brightness.name}', (tester) async {
+      var opened = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(brightness: brightness),
+        home: Scaffold(body: SizedBox(width: 180, child: RemoteAccessGuide(
+          heading: 'Permanent access',
+          description: 'Install the service and set a unique password in Security.',
+          actionLabel: 'Configure',
+          onOpen: () => opened++,
+        )))));
+      expect(opened, 0);
+      await tester.tap(find.text('Configure'));
+      expect(opened, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
+}
