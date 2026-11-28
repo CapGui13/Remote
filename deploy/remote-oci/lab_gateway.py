@@ -9,6 +9,7 @@ import ipaddress
 import socket
 import ssl
 import struct
+import subprocess
 
 MAX_DATAGRAM = 65507
 MAX_CONNECTIONS = 32
@@ -16,6 +17,7 @@ TIMEOUT = 15
 # Never forward the legacy NAT/admin listener 21115 over a loopback gateway.
 TCP_ROLES = {2: 21116, 3: 21117}
 UDP_ROLE = 4
+LAB_ALIAS = '10.77.0.1'
 
 def fingerprint(der):
     return hashlib.sha256(der).hexdigest()
@@ -69,8 +71,20 @@ class LabGateway:
     """Fixed roles, per-device certificates, and revocation of active lab streams."""
     def __init__(self, ctx, allowed, backend_ip="127.0.0.1", tcp_ports=None, udp_port=21116):
         addr = ipaddress.ip_address(backend_ip)
-        if not addr.is_loopback or addr.version != 4:
-            raise ValueError("lab backend must be IPv4 loopback")
+        if addr.version != 4:
+            raise ValueError("lab backend must be IPv4")
+        # RustDesk's relay treats a loopback source as its admin interface.
+        # Permit only our exact disposable namespace alias, never a remote
+        # address. Require no default routes and verify alias belongs to lo.
+        if not addr.is_loopback:
+            if str(addr) != LAB_ALIAS:
+                raise ValueError("backend outside isolated lab")
+            for family in ("-4", "-6"):
+                if subprocess.check_output(["ip", family, "route", "show", "default"], text=True).strip():
+                    raise ValueError("lab namespace must have no default routes")
+            addrs = subprocess.check_output(["ip", "-o", "-4", "addr", "show", "dev", "lo"], text=True)
+            if LAB_ALIAS + "/32" not in addrs.split():
+                raise ValueError("isolated lab alias missing")
         self.ctx = ctx
         self.allowed = set(allowed)
         self.backend_ip = str(addr)
@@ -78,6 +92,7 @@ class LabGateway:
         if set(self.tcp_ports) != set(TCP_ROLES):
             raise ValueError("invalid role table")
         self.udp_port = udp_port
+        self.source = (self.backend_ip, 0)
         self.active = {}
         self.listener = None
         self.backend_opens = 0
@@ -126,7 +141,7 @@ class LabGateway:
 
     async def tcp(self, reader, writer, port):
         backend_reader, backend_writer = await asyncio.wait_for(
-            asyncio.open_connection(self.backend_ip, port), 3)
+            asyncio.open_connection(self.backend_ip, port, local_addr=self.source), 3)
         self.backend_opens += 1
         async def pump(src, dst):
             while True:
@@ -144,6 +159,7 @@ class LabGateway:
         loop = asyncio.get_running_loop()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.setblocking(False)
+            sock.bind(self.source)
             await loop.sock_connect(sock, (self.backend_ip, self.udp_port))
             self.backend_opens += 1
             async def to_backend():

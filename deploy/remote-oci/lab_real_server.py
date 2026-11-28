@@ -12,7 +12,7 @@ import sys
 import tempfile
 import uuid
 
-from lab_gateway import LabGateway, server_context, client_context, read_datagram, write_datagram, close_writer
+from lab_gateway import LabGateway, LAB_ALIAS, server_context, client_context, read_datagram, write_datagram, close_writer
 from test_lab_gateway import create_ca, issue, fp
 
 def varint(n):
@@ -77,7 +77,7 @@ async def run(state):
         cert = issue(root, "server", ca_key, ca, True)
         a = issue(root, "device-a", ca_key, ca)
         b = issue(root, "device-b", ca_key, ca)
-        gateway = LabGateway(server_context(ca, *cert), {fp(a[0]), fp(b[0])})
+        gateway = LabGateway(server_context(ca, *cert), {fp(a[0]), fp(b[0])}, backend_ip=LAB_ALIAS)
         port = await gateway.start()
         writers = []
         async def open_role(identity, role):

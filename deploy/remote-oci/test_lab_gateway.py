@@ -139,6 +139,12 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_legacy_nat_admin_role_is_forbidden(self):
         await self.rejected(self.a, role=1)
 
+    async def test_arbitrary_backend_is_forbidden(self):
+        ctx = server_context(self.ca, *self.server)
+        for address in ("192.0.2.1", "10.77.0.2", "::1"):
+            with self.assertRaises(ValueError):
+                LabGateway(ctx, {fp(self.a[0])}, backend_ip=address)
+
     async def test_active_revocation(self):
         reader, writer = await self.connect(self.a)
         try:
