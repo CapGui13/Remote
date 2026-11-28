@@ -8,6 +8,7 @@ on:
       - '.github/workflows/remote-functional.yml'
       - 'qa/remote/**'
       - 'src/remote_endpoint.rs'
+      - 'deploy/remote-oci/**'
 permissions:
   contents: read
 jobs:
@@ -23,6 +24,19 @@ jobs:
         run: |
           rustc --edition 2021 --test src/remote_endpoint.rs -o "$RUNNER_TEMP/remote-endpoint-tests"
           "$RUNNER_TEMP/remote-endpoint-tests"
+  oracle-staging:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test offline archive verification and extraction
+        run: python3 -m unittest discover -s deploy/remote-oci -p 'test_*.py' -v
+      - name: Verify and stage both official server architectures without starting them
+        run: |
+          python3 deploy/remote-oci/stage_server.py --arch amd64 --dest "$RUNNER_TEMP/oci-amd64"
+          python3 deploy/remote-oci/stage_server.py --arch arm64 --dest "$RUNNER_TEMP/oci-arm64"
   isolated-server:
     runs-on: ubuntu-22.04
     timeout-minutes: 12

@@ -84,6 +84,8 @@ impl PinnedServer {
         Ok(Self { ip, key })
     }
 
+    pub(crate) fn key(&self) -> &[u8; 32] { &self.key }
+
     pub(crate) fn endpoint(&self, role: ServerRole) -> SocketAddrV4 {
         SocketAddrV4::new(self.ip, role.port())
     }

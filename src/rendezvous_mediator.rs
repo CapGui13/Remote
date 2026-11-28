@@ -351,14 +351,14 @@ impl RendezvousMediator {
                 && !crate::platform::installing_service()
             {
                 let mut futs = Vec::new();
-                let servers = Config::get_rendezvous_servers();
+                let servers = crate::common::remote_rendezvous_candidates();
                 SHOULD_EXIT.store(false, Ordering::SeqCst);
                 MANUAL_RESTARTED.store(false, Ordering::SeqCst);
                 let remote_key_ok = !crate::common::is_remote_profile()
-                    || crate::common::remote_private_server_key(&crate::get_key(true).await);
+                    || crate::common::remote_id_key(&crate::get_key(true).await);
                 for host in servers.clone() {
                     if crate::common::is_remote_profile()
-                        && (!remote_key_ok || !crate::common::remote_private_endpoint(&host))
+                        && (!remote_key_ok || !crate::common::remote_id_endpoint(&host))
                     {
                         continue;
                     }
@@ -1379,6 +1379,11 @@ impl RendezvousMediator {
     }
 
     fn get_relay_server(&self, provided_by_rendezvous_server: String) -> String {
+        if crate::common::remote_oci_requested() {
+            return crate::common::remote_oci_profile().map(|p|
+                p.endpoint(crate::remote_endpoint::ServerRole::Relay).to_string()
+            ).unwrap_or_default();
+        }
         let mut relay_server = Config::get_option("relay-server");
         if relay_server.is_empty() {
             relay_server = provided_by_rendezvous_server;
@@ -1391,6 +1396,10 @@ impl RendezvousMediator {
 
     fn check_relay_request(&self, rr: &RequestRelay, now: Instant) -> ResultType<()> {
         crate::common::check_relay_uuid(&rr.uuid)?;
+        if crate::common::remote_oci_requested()
+            && (!rr.secure || !crate::common::remote_relay_endpoint(&rr.relay_server)) {
+            bail!("Remote OCI relay policy refused the request");
+        }
         if !is_reported_relay(&rr.relay_server, now)
             && check_port(&rr.relay_server, config::RELAY_PORT)
                 != check_port(self.get_relay_server(String::new()), config::RELAY_PORT)

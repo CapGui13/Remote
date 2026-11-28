@@ -759,8 +759,12 @@ pub fn test_nat_type() {
 async fn test_nat_type_() -> ResultType<bool> {
     log::info!("Testing nat ...");
     let start = std::time::Instant::now();
-    let server1 = Config::get_rendezvous_server();
-    if is_remote_profile() && !remote_private_endpoint(&server1) {
+    let server1 = if remote_oci_requested() {
+        remote_rendezvous_candidates().into_iter().next().unwrap_or_default()
+    } else {
+        Config::get_rendezvous_server()
+    };
+    if is_remote_profile() && !remote_id_endpoint(&server1) {
         return Ok(false);
     }
     let server2 = crate::increase_port(&server1, -1);
@@ -813,6 +817,9 @@ async fn test_nat_type_() -> ResultType<bool> {
 }
 
 pub async fn get_rendezvous_server(ms_timeout: u64) -> (String, Vec<String>, bool) {
+    if remote_oci_requested() {
+        return (remote_rendezvous_candidates().into_iter().next().unwrap_or_default(), vec![], true);
+    }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let (mut a, mut b) = get_rendezvous_server_(ms_timeout);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -873,7 +880,7 @@ pub async fn get_nat_type(ms_timeout: u64) -> i32 {
 // used for client to test which server is faster in case stop-servic=Y
 #[tokio::main(flavor = "current_thread")]
 async fn test_rendezvous_server_() {
-    let servers = Config::get_rendezvous_servers();
+    let servers = remote_rendezvous_candidates();
     if servers.len() <= 1 {
         return;
     }
@@ -1272,6 +1279,59 @@ pub fn is_rustdesk() -> bool {
 /// RFC1918 or shared VPN range, optionally followed by a nonzero port.
 pub fn is_remote_profile() -> bool {
     get_app_name() == "Remote"
+}
+
+// The standard preview remains private-only. This profile is experimental;
+// do not enable it for distribution until the end-to-end review is complete.
+pub(crate) fn remote_oci_requested() -> bool {
+    is_remote_profile() && option_env!("REMOTE_OCI_EXPERIMENTAL") == Some("1")
+}
+
+pub(crate) fn remote_oci_profile() -> Option<&'static crate::remote_endpoint::PinnedServer> {
+    static PROFILE: std::sync::OnceLock<Option<crate::remote_endpoint::PinnedServer>> =
+        std::sync::OnceLock::new();
+    if !remote_oci_requested() {
+        return None;
+    }
+    PROFILE.get_or_init(|| {
+        let address = option_env!("REMOTE_OCI_IPV4")?;
+        let key = get_rs_pk(option_env!("REMOTE_OCI_PUBLIC_KEY")?)?.0;
+        let upstream = get_rs_pk(config::RS_PUB_KEY)?.0;
+        crate::remote_endpoint::PinnedServer::new(address, key, upstream).ok()
+    }).as_ref()
+}
+
+pub(crate) fn remote_id_endpoint(endpoint: &str) -> bool {
+    if remote_oci_requested() {
+        return remote_oci_profile().is_some_and(|p|
+            p.allows_endpoint(endpoint, crate::remote_endpoint::ServerRole::Id));
+    }
+    remote_private_endpoint(endpoint)
+}
+
+pub(crate) fn remote_relay_endpoint(endpoint: &str) -> bool {
+    if remote_oci_requested() {
+        return remote_oci_profile().is_some_and(|p|
+            p.allows_endpoint(endpoint, crate::remote_endpoint::ServerRole::Relay));
+    }
+    remote_private_endpoint(endpoint)
+}
+
+pub(crate) fn remote_id_key(key: &str) -> bool {
+    if remote_oci_requested() {
+        return remote_oci_profile().is_some_and(|p|
+            get_rs_pk(key).is_some_and(|k| p.allows_key(&k.0)));
+    }
+    remote_private_server_key(key)
+}
+
+pub(crate) fn remote_rendezvous_candidates() -> Vec<String> {
+    if remote_oci_requested() {
+        return remote_oci_profile().map(|p|
+            vec![p.endpoint(crate::remote_endpoint::ServerRole::Id).to_string()]
+        ).unwrap_or_default();
+    }
+    Config::get_rendezvous_servers()
 }
 
 pub fn remote_private_endpoint(endpoint: &str) -> bool {
@@ -2219,6 +2279,9 @@ pub fn decode64<T: AsRef<[u8]>>(input: T) -> Result<Vec<u8>, base64::DecodeError
 }
 
 pub async fn get_key(sync: bool) -> String {
+    if remote_oci_requested() {
+        return remote_oci_profile().map(|p| encode64(p.key())).unwrap_or_default();
+    }
     #[cfg(windows)]
     if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
         if !lic.key.is_empty() {
@@ -2520,6 +2583,7 @@ pub fn create_symmetric_key_msg(their_pk_b: [u8; 32]) -> (Bytes, Bytes, secretbo
 
 #[inline]
 pub fn using_public_server() -> bool {
+    if remote_oci_requested() { return false; }
     crate::get_custom_rendezvous_server(get_option("custom-rendezvous-server")).is_empty()
 }
 

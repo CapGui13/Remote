@@ -500,8 +500,8 @@ impl Client {
         };
 
         if crate::common::is_remote_profile()
-            && (!crate::common::remote_private_endpoint(&rendezvous_server)
-                || !crate::common::remote_private_server_key(key))
+            && (!crate::common::remote_id_endpoint(&rendezvous_server)
+                || !crate::common::remote_id_key(key))
         {
             bail!("Remote requires a private ID server and its public key");
         }
@@ -1831,6 +1831,12 @@ impl Client {
         conn_type: ConnType,
         switch_code: &str,
     ) -> ResultType<Stream> {
+        if crate::common::remote_oci_requested()
+            && (!crate::common::remote_id_endpoint(rendezvous_server)
+                || !crate::common::remote_relay_endpoint(&relay_server)
+                || !crate::common::remote_id_key(key) || !secure) {
+            bail!("Remote OCI relay policy refused the request");
+        }
         let mut succeed = false;
         let mut uuid = "".to_owned();
         let mut ipv4 = true;
@@ -1896,6 +1902,11 @@ impl Client {
     ) -> ResultType<Stream> {
         crate::common::check_relay_uuid(&uuid)?;
         // The proxy's address family does not constrain the relay target.
+        if crate::common::remote_oci_requested()
+            && (!crate::common::remote_relay_endpoint(&relay_server)
+                || !crate::common::remote_id_key(key)) {
+            bail!("Remote OCI relay address or trust root mismatch");
+        }
         let relay_server = check_port(relay_server, RELAY_PORT);
         let use_ws_proxy = Config::is_proxy() && is_ws_endpoint(&check_ws(&relay_server));
         let mut conn = connect_tcp(
@@ -5404,7 +5415,7 @@ pub mod peer_online {
         let (rendezvous_server, _servers, _contained) =
             crate::get_rendezvous_server(READ_TIMEOUT).await;
         if crate::common::is_remote_profile()
-            && !crate::common::remote_private_endpoint(&rendezvous_server)
+            && !crate::common::remote_id_endpoint(&rendezvous_server)
         {
             bail!("Remote requires a private ID server");
         }

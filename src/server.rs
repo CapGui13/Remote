@@ -235,6 +235,10 @@ pub async fn create_tcp_connection(
         }
     }
 
+    if crate::common::remote_oci_requested() && !stream.is_secured() {
+        bail!("Remote OCI requires encrypted incoming sessions");
+    }
+
     #[cfg(target_os = "macos")]
     {
         use std::process::Command;
@@ -404,6 +408,10 @@ async fn create_relay_connection_(
     ipv4: bool,
     meta: ConnectionMeta,
 ) -> ResultType<()> {
+    if crate::common::remote_oci_requested()
+        && (!secure || !crate::common::remote_relay_endpoint(&relay_server)) {
+        bail!("Remote OCI relay policy refused the request");
+    }
     // The proxy's address family does not constrain the relay target.
     let relay_server = crate::check_port(relay_server, RELAY_PORT);
     let use_ws_proxy = Config::is_proxy() && is_ws_endpoint(&check_ws(&relay_server));
