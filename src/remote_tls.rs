@@ -95,3 +95,6 @@ mod tests {
 
 #[cfg(windows)]
 mod adapter;
+
+#[cfg(windows)]
+mod identity;

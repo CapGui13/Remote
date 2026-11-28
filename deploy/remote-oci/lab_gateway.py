@@ -10,6 +10,7 @@ import socket
 import ssl
 import struct
 import subprocess
+from lab_identity import registration_allowed
 
 MAX_DATAGRAM = 65507
 MAX_CONNECTIONS = 32
@@ -69,7 +70,7 @@ async def race(*coros):
 
 class LabGateway:
     """Fixed roles, per-device certificates, and revocation of active lab streams."""
-    def __init__(self, ctx, allowed, backend_ip="127.0.0.1", tcp_ports=None, udp_port=21116):
+    def __init__(self, ctx, allowed, backend_ip="127.0.0.1", tcp_ports=None, udp_port=21116, registration_ids=None):
         addr = ipaddress.ip_address(backend_ip)
         if addr.version != 4:
             raise ValueError("lab backend must be IPv4")
@@ -87,6 +88,9 @@ class LabGateway:
                 raise ValueError("isolated lab alias missing")
         self.ctx = ctx
         self.allowed = set(allowed)
+        self.registration_ids = None if registration_ids is None else dict(registration_ids)
+        if self.registration_ids is not None and (set(self.registration_ids) != self.allowed or len(set(self.registration_ids.values())) != len(self.allowed)):
+            raise ValueError("registration identities must be unique and explicitly authorized")
         self.backend_ip = str(addr)
         self.tcp_ports = dict(TCP_ROLES if tcp_ports is None else tcp_ports)
         if set(self.tcp_ports) != set(TCP_ROLES):
@@ -132,7 +136,7 @@ class LabGateway:
             if role in self.tcp_ports:
                 await self.tcp(reader, writer, self.tcp_ports[role])
             elif role == UDP_ROLE:
-                await self.udp(reader, writer)
+                await self.udp(reader, writer, fp)
         except (OSError, TimeoutError, asyncio.IncompleteReadError, ValueError):
             pass
         finally:
@@ -155,7 +159,7 @@ class LabGateway:
         finally:
             await close_writer(backend_writer)
 
-    async def udp(self, reader, writer):
+    async def udp(self, reader, writer, fp):
         loop = asyncio.get_running_loop()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.setblocking(False)
@@ -165,6 +169,10 @@ class LabGateway:
             async def to_backend():
                 while True:
                     data = await asyncio.wait_for(read_datagram(reader), TIMEOUT)
+                    if self.registration_ids is not None and not registration_allowed(data, self.registration_ids.get(fp)):
+                        raise ValueError("registration identity rejected")
+                    if fp not in self.allowed:
+                        raise ValueError("device revoked")
                     await loop.sock_sendall(sock, data)
             async def to_client():
                 while True:

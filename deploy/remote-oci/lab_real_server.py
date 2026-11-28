@@ -77,7 +77,9 @@ async def run(state):
         cert = issue(root, "server", ca_key, ca, True)
         a = issue(root, "device-a", ca_key, ca)
         b = issue(root, "device-b", ca_key, ca)
-        gateway = LabGateway(server_context(ca, *cert), {fp(a[0]), fp(b[0])}, backend_ip=LAB_ALIAS)
+        native_device = issue(root, "device-native", ca_key, ca)
+        identities = {fp(a[0]): b"labpeerA", fp(b[0]): b"labpeerB", fp(native_device[0]): b"labnative"}
+        gateway = LabGateway(server_context(ca, *cert), identities, backend_ip=LAB_ALIAS, registration_ids=identities)
         port = await gateway.start()
         writers = []
         async def open_role(identity, role):
@@ -93,9 +95,9 @@ async def run(state):
             if native:
                 # The files are ephemeral. No private material enters the logs or repository.
                 der_ca, der_cert, der_key = [root / n for n in ("ca.der", "device.der", "device-key.der")]
-                for pem, der in ((ca, der_ca), (a[0], der_cert)):
+                for pem, der in ((ca, der_ca), (native_device[0], der_cert)):
                     subprocess.run(["openssl", "x509", "-in", str(pem), "-outform", "DER", "-out", str(der)], check=True)
-                subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", str(a[1]), "-outform", "DER", "-out", str(der_key)], check=True)
+                subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", str(native_device[1]), "-outform", "DER", "-out", str(der_key)], check=True)
                 proc = await asyncio.create_subprocess_exec(native, f"127.0.0.1:{port}", str(der_ca), str(der_cert), str(der_key))
                 if await asyncio.wait_for(proc.wait(), 20) != 0:
                     raise RuntimeError("native TLS protocol checks failed")
@@ -115,6 +117,11 @@ async def run(state):
                 if heartbeat not in (b"", b"\x10\x00"):
                     raise AssertionError("server did not recognize registered peer")
             print("PASS: two synthetic peers register and heartbeat through mTLS UDP", flush=True)
+            reader, writer = await open_role(a, 4)
+            await write_datagram(writer, field(6, field(1, b"labpeerB")))
+            if await asyncio.wait_for(reader.read(1), 3) != b"":
+                raise AssertionError("certificate A was permitted to register as peer B")
+            print("PASS: registration under a different device identity refused", flush=True)
 
             # The ordinary ID listener supports a framed NAT response. Never
             # forward the separate loopback NAT/admin listener.
