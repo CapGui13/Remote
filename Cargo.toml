@@ -116,6 +116,7 @@ zeroize = "=1.8.1"
 winapi = { version = "0.3", features = [
     "winuser",
     "wincrypt",
+    "dpapi",
     "winbase",
     "shellscalingapi",
     "pdh",

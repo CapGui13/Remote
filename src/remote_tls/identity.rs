@@ -3,7 +3,8 @@
 use std::{io, ptr, slice};
 use winapi::um::{
     winbase::LocalFree,
-    wincrypt::{CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN},
+    dpapi::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN},
+    wincrypt::CRYPT_INTEGER_BLOB,
 };
 use zeroize::{Zeroize, Zeroizing};
 
