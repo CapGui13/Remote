@@ -29,6 +29,8 @@ $name = Get-MsiValue 'SELECT `Value` FROM `Property` WHERE `Property` = ''Produc
 $upgrade = Get-MsiValue 'SELECT `Value` FROM `Property` WHERE `Property` = ''UpgradeCode'''
 $version = Get-MsiValue 'SELECT `Value` FROM `Property` WHERE `Property` = ''ProductVersion'''
 $service = Get-MsiValue 'SELECT `Target` FROM `CustomAction` WHERE `Action` = ''CreateStartService.SetParam'''
+$stopService = Get-MsiValue 'SELECT `Target` FROM `CustomAction` WHERE `Action` = ''TryStopDeleteService.SetParam'''
+if ($stopService -ne 'Remote') { throw "Unexpected uninstall service target: $stopService" }
 $file = Get-MsiValue 'SELECT `FileName` FROM `File` WHERE `File` = ''App.exe'''
 if ($name -ne 'Remote') { throw "Unexpected product name: $name" }
 if ([guid]::Parse($upgrade) -eq [guid]::Empty) { throw 'Missing MSI upgrade code' }
@@ -53,6 +55,8 @@ try {
         version = $version
         upgrade_code = $upgrade
         service_metadata = $service
+        uninstall_service_target = $stopService
+        identity_cleanup = 'NOT RUN (no active identity storage path)'
         executable = $file
         payload_sha256 = $extractedHash
         admin_extract = 'PASS'

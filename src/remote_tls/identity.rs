@@ -3,6 +3,9 @@
 use std::{io, ptr, slice};
 use winapi::um::{
     winbase::LocalFree,
+    handleapi::CloseHandle,
+    processthreadsapi::{GetCurrentThread, OpenThreadToken},
+    winnt::TOKEN_QUERY,
     dpapi::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN},
     wincrypt::CRYPT_INTEGER_BLOB,
 };
@@ -25,10 +28,10 @@ impl IdentityScope {
         }
     }
 
-    /// Check process identity, not merely elevation. The service path is
-    /// reserved for LocalSystem. A real integration must additionally reject
-    /// impersonated thread contexts and validate the storage ACL.
+    /// Check process identity and reject impersonation before DPAPI.
+    /// A real integration must additionally validate the storage ACL.
     pub(crate) fn check_process(self) -> io::Result<()> {
+        reject_thread_impersonation()?;
         let system = crate::platform::is_process_running_as_system(std::process::id())
             .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "cannot verify process identity"))?;
         if system != (self == Self::Service) {
@@ -36,6 +39,19 @@ impl IdentityScope {
         }
         Ok(())
     }
+}
+
+fn reject_thread_impersonation() -> io::Result<()> {
+    // No thread token means normal process identity. Any impersonation, or
+    // inability to inspect the effective token, is refused rather than guessed.
+    let mut token = ptr::null_mut();
+    let ok = unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut token) };
+    if ok != 0 {
+        unsafe { CloseHandle(token); }
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "impersonated thread"));
+    }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(1008) { Ok(()) } else { Err(error) } // ERROR_NO_TOKEN
 }
 
 pub(crate) fn protect_bundle(scope: IdentityScope, data: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
@@ -143,6 +159,18 @@ mod tests {
         let system = crate::platform::is_process_running_as_system(std::process::id()).unwrap();
         assert_eq!(IdentityScope::Service.check_process().is_ok(), system);
         assert_eq!(IdentityScope::User.check_process().is_ok(), !system);
+    }
+
+    #[test]
+    fn impersonated_thread_is_refused() {
+        use winapi::um::securitybaseapi::{ImpersonateSelf, RevertToSelf};
+        use winapi::um::winnt::SecurityImpersonation;
+        assert_ne!(unsafe { ImpersonateSelf(SecurityImpersonation) }, 0);
+        let refused = reject_thread_impersonation().is_err();
+        let reverted = unsafe { RevertToSelf() };
+        assert_ne!(reverted, 0);
+        assert!(refused);
+        assert!(reject_thread_impersonation().is_ok());
     }
 
     #[test]

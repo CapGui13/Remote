@@ -11,6 +11,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("remote_public_server_warning", "Serveur privé requis"),
         ("remote_connect_computer", "Contrôler un ordinateur"),
         ("remote_unattended_title", "Accès permanent"),
+        ("remote_tls_preview_status", "Préversion : l’enrôlement par certificat et le serveur Internet ne sont pas encore activés. Les favoris ne donnent aucun droit d’accès."),
         ("remote_unattended_home", "Configurez une fois le service Windows et un mot de passe unique. Aucun accès n’est activé par ce raccourci."),
         ("remote_unattended_settings", "Pour accéder à votre propre PC sans validation locale, installez le service Windows, définissez un mot de passe permanent unique et fort, puis autorisez les sessions par mot de passe. Vérifiez le fonctionnement après redémarrage avant de partir. Pour révoquer cet accès, retirez le mot de passe permanent ou arrêtez le service."),
         ("remote_favorite_saved", "Ordinateur enregistré dans les favoris."),

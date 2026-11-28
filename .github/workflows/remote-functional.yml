@@ -39,6 +39,7 @@ jobs:
           set -euo pipefail
           sudo unshare --net bash -euc '
             ip link set lo up
+            runuser -u "$1" -- python3 -m unittest discover -s "$2/deploy/remote-oci" -p test_lab_ledger.py -v
             exec runuser -u "$1" -- python3 -m unittest discover -s "$2/deploy/remote-oci" -p test_lab_gateway.py -v
           ' _ "$(id -un)" "$GITHUB_WORKSPACE"
   oracle-staging:

@@ -14,6 +14,7 @@ from lab_identity import registration_allowed
 
 MAX_DATAGRAM = 65507
 MAX_CONNECTIONS = 32
+MAX_DEVICE_CONNECTIONS = 4
 TIMEOUT = 15
 # Never forward the legacy NAT/admin listener 21115 over a loopback gateway.
 TCP_ROLES = {2: 21116, 3: 21117}
@@ -26,6 +27,8 @@ def fingerprint(der):
 def server_context(ca, cert, key):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.maximum_version = ssl.TLSVersion.TLSv1_3
+    ctx.num_tickets = 0
     ctx.verify_mode = ssl.CERT_REQUIRED
     ctx.load_verify_locations(cafile=str(ca))
     ctx.load_cert_chain(str(cert), str(key))
@@ -34,6 +37,7 @@ def server_context(ca, cert, key):
 def client_context(ca, cert=None, key=None):
     ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=str(ca))
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.maximum_version = ssl.TLSVersion.TLSv1_3
     if cert is not None:
         ctx.load_cert_chain(str(cert), str(key))
     return ctx
@@ -70,7 +74,7 @@ async def race(*coros):
 
 class LabGateway:
     """Fixed roles, per-device certificates, and revocation of active lab streams."""
-    def __init__(self, ctx, allowed, backend_ip="127.0.0.1", tcp_ports=None, udp_port=21116, registration_ids=None):
+    def __init__(self, ctx, allowed, backend_ip="127.0.0.1", tcp_ports=None, udp_port=21116, registration_ids=None, ledger=None):
         addr = ipaddress.ip_address(backend_ip)
         if addr.version != 4:
             raise ValueError("lab backend must be IPv4")
@@ -88,6 +92,9 @@ class LabGateway:
                 raise ValueError("isolated lab alias missing")
         self.ctx = ctx
         self.allowed = set(allowed)
+        self.ledger = ledger
+        if ledger is not None and registration_ids is None:
+            raise ValueError("ledger requires explicit registration identities")
         self.registration_ids = None if registration_ids is None else dict(registration_ids)
         if self.registration_ids is not None and (set(self.registration_ids) != self.allowed or len(set(self.registration_ids.values())) != len(self.allowed)):
             raise ValueError("registration identities must be unique and explicitly authorized")
@@ -107,7 +114,14 @@ class LabGateway:
             ssl_handshake_timeout=3, limit=65536)
         return self.listener.sockets[0].getsockname()[1]
 
+    def authorized(self, device):
+        if device not in self.allowed:
+            return False
+        return self.ledger is None or self.ledger.lookup(device) == self.registration_ids.get(device)
+
     def revoke(self, device):
+        if self.ledger is not None:
+            self.ledger.revoke(device)
         self.allowed.discard(device)
         for writer, fp in list(self.active.items()):
             if fp == device:
@@ -127,16 +141,20 @@ class LabGateway:
             tls = writer.get_extra_info("ssl_object")
             cert = tls.getpeercert(binary_form=True) if tls else None
             fp = fingerprint(cert) if cert else None
-            if fp not in self.allowed or len(self.active) >= MAX_CONNECTIONS:
+            if (not self.authorized(fp) or len(self.active) >= MAX_CONNECTIONS
+                    or sum(v == fp for v in self.active.values()) >= MAX_DEVICE_CONNECTIONS):
                 return
             self.active[writer] = fp
             role = (await asyncio.wait_for(reader.readexactly(1), 3))[0]
-            if fp not in self.allowed:
+            if not self.authorized(fp):
                 return
+            async def monitor():
+                while self.authorized(fp):
+                    await asyncio.sleep(0.25)
             if role in self.tcp_ports:
-                await self.tcp(reader, writer, self.tcp_ports[role])
+                await race(self.tcp(reader, writer, self.tcp_ports[role]), monitor())
             elif role == UDP_ROLE:
-                await self.udp(reader, writer, fp)
+                await race(self.udp(reader, writer, fp), monitor())
         except (OSError, TimeoutError, asyncio.IncompleteReadError, ValueError):
             pass
         finally:
@@ -171,8 +189,8 @@ class LabGateway:
                     data = await asyncio.wait_for(read_datagram(reader), TIMEOUT)
                     if self.registration_ids is not None and not registration_allowed(data, self.registration_ids.get(fp)):
                         raise ValueError("registration identity rejected")
-                    if fp not in self.allowed:
-                        raise ValueError("device revoked")
+                    if not self.authorized(fp):
+                        raise ValueError("device revoked or expired")
                     await loop.sock_sendall(sock, data)
             async def to_client():
                 while True:

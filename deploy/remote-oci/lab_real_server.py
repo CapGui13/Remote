@@ -10,6 +10,8 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
+from lab_ledger import LabLedger
 import uuid
 
 from lab_gateway import LabGateway, LAB_ALIAS, server_context, client_context, read_datagram, write_datagram, close_writer
@@ -79,7 +81,10 @@ async def run(state):
         b = issue(root, "device-b", ca_key, ca)
         native_device = issue(root, "device-native", ca_key, ca)
         identities = {fp(a[0]): b"labpeerA", fp(b[0]): b"labpeerB", fp(native_device[0]): b"labnative"}
-        gateway = LabGateway(server_context(ca, *cert), identities, backend_ip=LAB_ALIAS, registration_ids=identities)
+        ledger = LabLedger.create(root / 'authorizations.json')
+        for fingerprint, peer in identities.items():
+            ledger.enroll(fingerprint, peer.decode('ascii'), int(time.time()) + 600)
+        gateway = LabGateway(server_context(ca, *cert), identities, backend_ip=LAB_ALIAS, registration_ids=identities, ledger=ledger)
         port = await gateway.start()
         writers = []
         async def open_role(identity, role):
@@ -167,6 +172,9 @@ async def run(state):
             if await asyncio.wait_for(ra.read(1), 4) != b"":
                 raise AssertionError("revoked active relay still open")
             print("PASS: active relay tunnel closed on revocation", flush=True)
+            if LabLedger.load(root / 'authorizations.json').lookup(fp(a[0])) is not None:
+                raise AssertionError('revocation did not survive ledger reload')
+            print('PASS: revocation persisted to owner-only laboratory ledger', flush=True)
         finally:
             for writer in reversed(writers):
                 await close_writer(writer)

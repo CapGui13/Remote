@@ -74,8 +74,10 @@ void main() {
           heading: 'Permanent access',
           description: 'Install the service and set a unique password in Security.',
           actionLabel: 'Configure',
+          status: 'Internet enrollment not enabled',
           onOpen: () => opened++,
         )))));
+      expect(find.text('Internet enrollment not enabled'), findsOneWidget);
       expect(opened, 0);
       await tester.tap(find.text('Configure'));
       expect(opened, 1);

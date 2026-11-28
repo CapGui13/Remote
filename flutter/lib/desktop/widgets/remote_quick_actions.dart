@@ -84,12 +84,14 @@ class RemoteAccessGuide extends StatelessWidget {
     required this.description,
     required this.actionLabel,
     this.onOpen,
+    this.status,
   });
 
   final String heading;
   final String description;
   final String actionLabel;
   final VoidCallback? onOpen;
+  final String? status;
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +109,10 @@ class RemoteAccessGuide extends StatelessWidget {
           Text(heading, style: theme.textTheme.titleSmall),
           const SizedBox(height: 5),
           Text(description, style: theme.textTheme.bodySmall),
+          if (status != null) ...[
+            const SizedBox(height: 8),
+            Text(status!, style: theme.textTheme.bodySmall),
+          ],
           if (onOpen != null)
             TextButton(
               onPressed: onOpen,

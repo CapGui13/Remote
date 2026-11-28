@@ -6,6 +6,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("remote_public_server_warning", "Private server required"),
         ("remote_connect_computer", "Connect to a computer"),
         ("remote_unattended_title", "Unattended access"),
+        ("remote_tls_preview_status", "Preview: certificate enrollment and the Internet server are not enabled. Favorites grant no access rights."),
         ("remote_unattended_home", "Set up the Windows service and a unique password once. This shortcut does not enable access."),
         ("remote_unattended_settings", "For unattended access to your own PC, install the Windows service, set a unique strong permanent password, then allow password-authenticated sessions. Test after restarting before leaving. To revoke unattended access, remove the permanent password or stop the service."),
         ("remote_favorite_saved", "Computer saved to favorites."),

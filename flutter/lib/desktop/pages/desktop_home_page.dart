@@ -103,6 +103,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           child: RemoteAccessGuide(
             heading: translate('remote_unattended_title'),
             description: translate('remote_unattended_home'),
+            status: translate('remote_tls_preview_status'),
             actionLabel: translate('Configure'),
             onOpen: () => DesktopSettingPage.switch2page(SettingsTabKey.safety),
           ),
