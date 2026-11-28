@@ -55,6 +55,7 @@ env:
 jobs:
   generate-bridge:
     runs-on: ${{ matrix.job.os }}
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -163,6 +164,7 @@ jobs:
     name: ${{ matrix.job.target }}
     needs: [build-RustDeskTempTopMostWindow, generate-bridge]
     runs-on: ${{ matrix.job.os }}
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
