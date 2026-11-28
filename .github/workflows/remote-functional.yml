@@ -24,6 +24,21 @@ jobs:
         run: |
           rustc --edition 2021 --test src/remote_endpoint.rs -o "$RUNNER_TEMP/remote-endpoint-tests"
           "$RUNNER_TEMP/remote-endpoint-tests"
+  authenticated-transport-lab:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test real TLS and per-device access revocation in isolated network
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo unshare --net bash -euc '
+            ip link set lo up
+            exec runuser -u "$1" -- python3 -m unittest discover -s "$2/deploy/remote-oci" -p test_lab_gateway.py -v
+          ' _ "$(id -un)" "$GITHUB_WORKSPACE"
   oracle-staging:
     runs-on: ubuntu-22.04
     timeout-minutes: 8

@@ -1,0 +1,156 @@
+"""Loopback-only experimental TLS transport, not a production remote-access server.
+
+No public listener, no arbitrary destinations, no automatic enrolment.
+A real integration must preserve the application's own peer authentication.
+"""
+import asyncio
+import hashlib
+import ipaddress
+import socket
+import ssl
+import struct
+
+MAX_DATAGRAM = 65507
+MAX_CONNECTIONS = 32
+TIMEOUT = 15
+TCP_ROLES = {1: 21115, 2: 21116, 3: 21117}
+UDP_ROLE = 4
+
+def fingerprint(der):
+    return hashlib.sha256(der).hexdigest()
+
+def server_context(ca, cert, key):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    ctx.load_verify_locations(cafile=str(ca))
+    ctx.load_cert_chain(str(cert), str(key))
+    return ctx
+
+def client_context(ca, cert=None, key=None):
+    ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=str(ca))
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    if cert is not None:
+        ctx.load_cert_chain(str(cert), str(key))
+    return ctx
+
+async def read_datagram(reader):
+    size = struct.unpack("!H", await reader.readexactly(2))[0]
+    if not 0 < size <= MAX_DATAGRAM:
+        raise ValueError("invalid datagram length")
+    return await reader.readexactly(size)
+
+async def write_datagram(writer, payload):
+    if not 0 < len(payload) <= MAX_DATAGRAM:
+        raise ValueError("invalid datagram length")
+    writer.write(struct.pack("!H", len(payload)) + payload)
+    await writer.drain()
+
+async def close_writer(writer):
+    writer.close()
+    try:
+        await asyncio.wait_for(writer.wait_closed(), 2)
+    except (OSError, TimeoutError, ssl.SSLError):
+        pass
+
+async def race(*coros):
+    tasks = [asyncio.create_task(c) for c in coros]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for t in done:
+            t.result()
+    finally:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+class LabGateway:
+    """Fixed roles, per-device certificates, and revocation of active lab streams."""
+    def __init__(self, ctx, allowed, backend_ip="127.0.0.1", tcp_ports=None, udp_port=21116):
+        addr = ipaddress.ip_address(backend_ip)
+        if not addr.is_loopback or addr.version != 4:
+            raise ValueError("lab backend must be IPv4 loopback")
+        self.ctx = ctx
+        self.allowed = set(allowed)
+        self.backend_ip = str(addr)
+        self.tcp_ports = dict(TCP_ROLES if tcp_ports is None else tcp_ports)
+        if set(self.tcp_ports) != set(TCP_ROLES):
+            raise ValueError("invalid role table")
+        self.udp_port = udp_port
+        self.active = {}
+        self.listener = None
+        self.backend_opens = 0
+
+    async def start(self):
+        self.listener = await asyncio.start_server(
+            self.handle, "127.0.0.1", 0, ssl=self.ctx,
+            ssl_handshake_timeout=3, limit=65536)
+        return self.listener.sockets[0].getsockname()[1]
+
+    def revoke(self, device):
+        self.allowed.discard(device)
+        for writer, fp in list(self.active.items()):
+            if fp == device:
+                writer.close()
+
+    async def stop(self):
+        if self.listener:
+            self.listener.close()
+            await self.listener.wait_closed()
+        for writer in list(self.active):
+            writer.close()
+        for writer in list(self.active):
+            await close_writer(writer)
+
+    async def handle(self, reader, writer):
+        try:
+            tls = writer.get_extra_info("ssl_object")
+            cert = tls.getpeercert(binary_form=True) if tls else None
+            fp = fingerprint(cert) if cert else None
+            if fp not in self.allowed or len(self.active) >= MAX_CONNECTIONS:
+                return
+            self.active[writer] = fp
+            role = (await asyncio.wait_for(reader.readexactly(1), 3))[0]
+            if fp not in self.allowed:
+                return
+            if role in self.tcp_ports:
+                await self.tcp(reader, writer, self.tcp_ports[role])
+            elif role == UDP_ROLE:
+                await self.udp(reader, writer)
+        except (OSError, TimeoutError, asyncio.IncompleteReadError, ValueError):
+            pass
+        finally:
+            self.active.pop(writer, None)
+            await close_writer(writer)
+
+    async def tcp(self, reader, writer, port):
+        backend_reader, backend_writer = await asyncio.wait_for(
+            asyncio.open_connection(self.backend_ip, port), 3)
+        self.backend_opens += 1
+        async def pump(src, dst):
+            while True:
+                data = await asyncio.wait_for(src.read(65536), TIMEOUT)
+                if not data:
+                    return
+                dst.write(data)
+                await asyncio.wait_for(dst.drain(), TIMEOUT)
+        try:
+            await race(pump(reader, backend_writer), pump(backend_reader, writer))
+        finally:
+            await close_writer(backend_writer)
+
+    async def udp(self, reader, writer):
+        loop = asyncio.get_running_loop()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setblocking(False)
+            await loop.sock_connect(sock, (self.backend_ip, self.udp_port))
+            self.backend_opens += 1
+            async def to_backend():
+                while True:
+                    data = await asyncio.wait_for(read_datagram(reader), TIMEOUT)
+                    await loop.sock_sendall(sock, data)
+            async def to_client():
+                while True:
+                    data = await asyncio.wait_for(loop.sock_recv(sock, 65536), TIMEOUT)
+                    await asyncio.wait_for(write_datagram(writer, data), TIMEOUT)
+            await race(to_backend(), to_client())
