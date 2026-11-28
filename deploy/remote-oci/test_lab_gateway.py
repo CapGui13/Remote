@@ -73,7 +73,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.udp.close)
         self.gateway = LabGateway(server_context(self.ca, *self.server),
                                   {fp(self.a[0]), fp(self.b[0])},
-                                  tcp_ports={1: port, 2: port, 3: port},
+                                  tcp_ports={2: port, 3: port},
                                   udp_port=self.udp.get_extra_info("sockname")[1])
         self.port = await self.gateway.start()
         self.addAsyncCleanup(self.gateway.stop)
@@ -135,6 +135,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unknown_role(self):
         await self.rejected(self.a, role=99)
+
+    async def test_legacy_nat_admin_role_is_forbidden(self):
+        await self.rejected(self.a, role=1)
 
     async def test_active_revocation(self):
         reader, writer = await self.connect(self.a)

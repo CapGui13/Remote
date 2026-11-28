@@ -1,0 +1,157 @@
+"""Exercise the actual pinned server through the loopback mTLS lab.
+
+Only synthetic peers and inert byte strings; no desktop sessions or production
+credentials. The caller must provide an isolated network namespace.
+"""
+import asyncio
+import base64
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import uuid
+
+from lab_gateway import LabGateway, server_context, client_context, read_datagram, write_datagram, close_writer
+from test_lab_gateway import create_ca, issue, fp
+
+def varint(n):
+    out = bytearray()
+    while n >= 128:
+        out.append((n & 127) | 128)
+        n >>= 7
+    out.append(n)
+    return bytes(out)
+
+def field(n, payload):
+    return varint(n * 8 + 2) + varint(len(payload)) + payload
+
+def take_varint(buf, pos=0):
+    value = 0
+    for shift in range(0, 64, 7):
+        if pos >= len(buf):
+            raise ValueError("truncated varint")
+        b = buf[pos]
+        pos += 1
+        value |= (b & 127) << shift
+        if b < 128:
+            return value, pos
+    raise ValueError("oversized varint")
+
+def envelope(data, expected):
+    tag, pos = take_varint(data)
+    if tag != expected * 8 + 2:
+        raise AssertionError(f"expected protobuf field {expected}, got tag {tag}")
+    length, pos = take_varint(data, pos)
+    if pos + length != len(data):
+        raise AssertionError("incorrect envelope length")
+    return data[pos:]
+
+def frame(data):
+    n = len(data)
+    head = 1 if n <= 63 else 2 if n <= 16383 else 3
+    if n > 0x3fffff:
+        raise ValueError("oversized lab frame")
+    return ((n << 2) | (head - 1)).to_bytes(head, "little") + data
+
+async def read_frame(reader):
+    first = await asyncio.wait_for(reader.readexactly(1), 4)
+    head = (first[0] & 3) + 1
+    rest = await asyncio.wait_for(reader.readexactly(head - 1), 4)
+    n = int.from_bytes(first + rest, "little") >> 2
+    if n > 4096:
+        raise ValueError("oversized lab response")
+    return await asyncio.wait_for(reader.readexactly(n), 4)
+
+async def run(state):
+    os.umask(0o077)
+    for args in (["ip", "route", "show", "default"], ["ip", "-6", "route", "show", "default"]):
+        if subprocess.check_output(args, text=True).strip():
+            raise RuntimeError("lab requires no default network route")
+    public_key = (state / "id_ed25519.pub").read_text().strip().encode()
+    if len(base64.b64decode(public_key, validate=True)) != 32:
+        raise ValueError("invalid test server key")
+    with tempfile.TemporaryDirectory(prefix="remote-tls-integration-") as directory:
+        root = pathlib.Path(directory)
+        ca_key, ca = create_ca(root, "lab-integration-ca")
+        cert = issue(root, "server", ca_key, ca, True)
+        a = issue(root, "device-a", ca_key, ca)
+        b = issue(root, "device-b", ca_key, ca)
+        gateway = LabGateway(server_context(ca, *cert), {fp(a[0]), fp(b[0])})
+        port = await gateway.start()
+        writers = []
+        async def open_role(identity, role):
+            reader, writer = await asyncio.open_connection("127.0.0.1", port,
+                ssl=client_context(ca, *identity), server_hostname="remote.test",
+                ssl_handshake_timeout=3)
+            writers.append(writer)
+            writer.write(bytes([role]))
+            await writer.drain()
+            return reader, writer
+        try:
+            # Actual UDP registration and subsequent heartbeat on the same
+            # tunnel. No password, control session or real device.
+            for identity, peer in [(a, b"labpeerA"), (b, b"labpeerB")]:
+                reader, writer = await open_role(identity, 4)
+                registration = field(1, peer) + field(2, uuid.uuid4().bytes) + field(3, os.urandom(32))
+                await write_datagram(writer, field(15, registration))
+                result = envelope(await asyncio.wait_for(read_datagram(reader), 4), 16)
+                if result not in (b"", b"\x08\x00"):
+                    raise AssertionError("registration rejected: " + result.hex())
+                await write_datagram(writer, field(6, field(1, peer)))
+                heartbeat = envelope(await asyncio.wait_for(read_datagram(reader), 4), 7)
+                if heartbeat not in (b"", b"\x10\x00"):
+                    raise AssertionError("server did not recognize registered peer")
+            print("PASS: two synthetic peers register and heartbeat through mTLS UDP", flush=True)
+
+            # The ordinary ID listener supports a framed NAT response. Never
+            # forward the separate loopback NAT/admin listener.
+            reader, writer = await open_role(a, 2)
+            writer.write(frame(field(20, b"")))
+            await writer.drain()
+            response = envelope(await read_frame(reader), 21)
+            tag, pos = take_varint(response)
+            returned_port, _ = take_varint(response, pos)
+            if tag != 8 or not 1 <= returned_port <= 65535:
+                raise AssertionError("invalid actual server NAT response")
+            print("PASS: framed TCP request through authenticated ID path", flush=True)
+
+            reader, writer = await open_role(a, 1)
+            if await asyncio.wait_for(reader.read(1), 3) != b"":
+                raise AssertionError("NAT/admin listener unexpectedly reachable")
+            print("PASS: legacy NAT/admin role refused", flush=True)
+
+            # Real hbbr pairs two laboratory connections and forwards inert
+            # bytes in both directions. No application-control messages.
+            pairing = str(uuid.uuid4()).encode()
+            request = frame(field(18, field(2, pairing) + field(6, public_key)))
+            ra, wa = await open_role(a, 3)
+            wa.write(request)
+            await wa.drain()
+            rb, wb = await open_role(b, 3)
+            wb.write(request)
+            await wb.drain()
+            # Whichever side registers first waits; sending a single payload
+            # after both request frames avoids mixing framing and raw bytes.
+            await asyncio.sleep(0.5)
+            wa.write(b"lab-A")
+            await wa.drain()
+            if await asyncio.wait_for(rb.readexactly(5), 4) != b"lab-A":
+                raise AssertionError("relay forward mismatch")
+            wb.write(b"lab-B")
+            await wb.drain()
+            if await asyncio.wait_for(ra.readexactly(5), 4) != b"lab-B":
+                raise AssertionError("relay reverse mismatch")
+            print("PASS: actual relay carries inert bytes both ways", flush=True)
+
+            gateway.revoke(fp(a[0]))
+            if await asyncio.wait_for(ra.read(1), 4) != b"":
+                raise AssertionError("revoked active relay still open")
+            print("PASS: active relay tunnel closed on revocation", flush=True)
+        finally:
+            for writer in reversed(writers):
+                await close_writer(writer)
+            await gateway.stop()
+
+if __name__ == "__main__":
+    asyncio.run(run(pathlib.Path(sys.argv[1])))

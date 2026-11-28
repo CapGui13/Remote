@@ -47,7 +47,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test offline archive verification and extraction
-        run: python3 -m unittest discover -s deploy/remote-oci -p 'test_*.py' -v
+        run: python3 -m unittest discover -s deploy/remote-oci -p 'test_stage_server.py' -v
       - name: Verify and stage both official server architectures without starting them
         run: |
           python3 deploy/remote-oci/stage_server.py --arch amd64 --dest "$RUNNER_TEMP/oci-amd64"

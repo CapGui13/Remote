@@ -98,6 +98,12 @@ def main():
             wait_for(lambda: tcp_ready(21117), "relay TCP listener")
             wait_for(udp_ready, "ID UDP listener")
             require(hbbs.poll() is None and hbbr.poll() is None, "both server processes alive")
+            integration = Path(__file__).resolve().parents[2] / "deploy" / "remote-oci" / "lab_real_server.py"
+            try:
+                subprocess.run([sys.executable, str(integration), str(state)], check=True, timeout=60)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                require(False, "authenticated transport with actual server")
+            require(True, "authenticated transport with actual server")
             stop_all()
             wait_for(lambda: not any(tcp_ready(p) for p in PORTS), "ports close after shutdown")
             hbbs = start("hbbs", ["-r", HOST + ":21117", "-k", "_"], state)
@@ -119,5 +125,5 @@ if __name__ == "__main__":
             "expected_archive_sha256": DIGEST,
             "checks": checks,
             "oci_strict_signalling_compatibility": "BLOCKED: 1.1.16 lacks server-first authenticated key exchange",
-            "not_tested": ["Windows client connection", "authentication handshake", "real relay traffic", "VPN deployment", "unattended access", "Windows reboot"],
+            "not_tested": ["Windows client connection", "desktop authentication handshake", "actual desktop session", "VPN deployment", "unattended access", "Windows reboot"],
         }, indent=2) + "\n")

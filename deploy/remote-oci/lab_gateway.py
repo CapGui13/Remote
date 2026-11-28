@@ -13,7 +13,8 @@ import struct
 MAX_DATAGRAM = 65507
 MAX_CONNECTIONS = 32
 TIMEOUT = 15
-TCP_ROLES = {1: 21115, 2: 21116, 3: 21117}
+# Never forward the legacy NAT/admin listener 21115 over a loopback gateway.
+TCP_ROLES = {2: 21116, 3: 21117}
 UDP_ROLE = 4
 
 def fingerprint(der):
