@@ -782,6 +782,10 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
                             && exit_code != STILL_ACTIVE
                             && CloseHandle(h_process) == TRUE)
                     {
+                        // The previous handle has already been closed by the
+                        // condition above. Never retain it if launch fails:
+                        // the next service tick must be able to retry.
+                        h_process = NULL;
                         match launch_server(session_id, !close_sent).await {
                             Ok(ptr) => {
                                 h_process = ptr;

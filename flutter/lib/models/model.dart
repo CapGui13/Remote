@@ -42,6 +42,7 @@ import '../common.dart';
 import '../utils/image.dart' as img;
 import '../common/widgets/dialog.dart';
 import 'input_model.dart';
+import 'remote_retry.dart';
 import 'platform_model.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 
@@ -118,7 +119,9 @@ class FfiModel with ChangeNotifier {
   bool? _direct;
   bool _touchMode = false;
   late VirtualMouseMode virtualMouseMode;
-  Timer? _timer;
+  final _retryTimer = SessionRetryTimer();
+  final _remoteRetryClock = Stopwatch();
+  bool _remoteWasAuthenticated = false;
   Timer? _restartReconnectDelayTimer;
   var _reconnects = 1;
   DateTime? _offlineReconnectStartTime;
@@ -254,8 +257,11 @@ class FfiModel with ChangeNotifier {
     _secure = null;
     _direct = null;
     _inputBlocked = false;
-    _timer?.cancel();
-    _timer = null;
+    _retryTimer.cancel();
+    _remoteWasAuthenticated = false;
+    _remoteRetryClock..stop()..reset();
+    _reconnects = 1;
+    _offlineReconnectStartTime = null;
     _androidDocumentPickerActive = false;
     _androidDocumentPickerInterruptedConnection = false;
     resetRestartReconnectState();
@@ -904,6 +910,13 @@ class FfiModel with ChangeNotifier {
       return;
     }
 
+    // A newer event supersedes any queued automatic retry. In particular,
+    // a password or 2FA prompt must not be interrupted by an older timeout.
+    _retryTimer.cancel();
+    if (type != 'restarting' && type != 'restarting-show') {
+      resetRestartReconnectState();
+    }
+
     // Disable relative mouse mode on any error-type message to ensure cursor is released.
     // This includes connection errors, session-ending messages, elevation errors, etc.
     // Safety: releasing pointer lock on errors prevents the user from being stuck.
@@ -969,7 +982,16 @@ class FfiModel with ChangeNotifier {
           sessionId, type, title, text, link, hasRetry, dialogManager);
     } else {
       var hasRetry = evt['hasRetry'] == 'true';
-      if (!hasRetry) {
+      if (isWindows && appName == 'Remote') {
+        hasRetry = false;
+        if (_remoteWasAuthenticated &&
+            parent.target?.connType == ConnType.defaultConn &&
+            remoteTransientFailure(type, title, text)) {
+          if (!_remoteRetryClock.isRunning) _remoteRetryClock.start();
+          hasRetry = remoteRetryWithinBudget(
+              _remoteRetryClock.elapsed, _reconnects);
+        }
+      } else if (!hasRetry) {
         hasRetry = shouldAutoRetryOnOffline(type, title, text);
       }
       showMsgBox(sessionId, type, title, text, link, hasRetry, dialogManager);
@@ -977,6 +999,7 @@ class FfiModel with ChangeNotifier {
   }
 
   void resetRestartReconnectState() {
+    _retryTimer.cancel();
     _restartReconnectDelayTimer?.cancel();
     _restartReconnectDelayTimer = null;
   }
@@ -1078,8 +1101,7 @@ class FfiModel with ChangeNotifier {
       if (noteAllowed && hasRetry) {
         final ffi = parent.target!;
         onSubmit = () async {
-          _timer?.cancel();
-          _timer = null;
+          _retryTimer.cancel();
           await showConnEndAuditDialogCloseCanceled(
               ffi: ffi, type: type, title: title, text: text);
           closeConnection();
@@ -1091,12 +1113,15 @@ class FfiModel with ChangeNotifier {
           reconnectTimeout: hasRetry ? _reconnects : null,
           onSubmit: onSubmit);
     }
-    _timer?.cancel();
+    _retryTimer.cancel();
     if (hasRetry) {
-      _timer = Timer(Duration(seconds: _reconnects), () {
+      _retryTimer.schedule(Duration(seconds: _reconnects), () {
+        if (parent.target == null || parent.target?.closed == true) return;
         reconnect(dialogManager, sessionId, false);
       });
-      _reconnects *= 2;
+      _reconnects = isWindows && appName == 'Remote'
+          ? nextRemoteRetryDelay(_reconnects)
+          : _reconnects * 2;
     } else {
       _reconnects = 1;
       _offlineReconnectStartTime = null;
@@ -1116,6 +1141,8 @@ class FfiModel with ChangeNotifier {
 
   void reconnect(OverlayDialogManager dialogManager, SessionID sessionId,
       bool forceRelay) {
+    if (parent.target == null || parent.target?.closed == true) return;
+    resetRestartReconnectState();
     // Disable relative mouse mode before reconnecting to ensure cursor is released.
     parent.target?.inputModel.setRelativeMouseMode(false);
     _cancelPendingMonitorRestore();
@@ -1452,6 +1479,10 @@ class FfiModel with ChangeNotifier {
             () => parent.target?._applyPendingMonitorRestore());
       }
       if (displays.isNotEmpty) {
+        if (!isCache && connType == ConnType.defaultConn) {
+          _remoteWasAuthenticated = true;
+          _remoteRetryClock..stop()..reset();
+        }
         _reconnects = 1;
         _offlineReconnectStartTime = null;
         resetRestartReconnectState();

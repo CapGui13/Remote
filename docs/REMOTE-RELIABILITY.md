@@ -1,0 +1,7 @@
+# Remote — reliability increment
+
+- Automatic desktop reconnection in the Remote Windows profile is restricted to known transient errors after a live (not cached) peer-information event. A fresh unauthenticated connection, password/2FA prompts, unknown errors and policy or identity errors do not get automatic retry from this path. This does not change the underlying native authorization.
+- Retry delays 1, 2, 4, 8, 16, then at most 30 seconds; two-minute scheduling budget measured by monotonic Stopwatch. Time spent in the underlying network handshake can extend total user-visible time. Explicit restart and relay-hint flows remain distinct; no guarantee that all possible network failure variants auto-recover. User can open a fresh session manually.
+- Replace queued retry on a newer message; cancel on authentication prompts, close/clear, reconnect and successful connection events. The existing restart timer remains separate.
+- Windows service: clear a previously closed process handle before a relaunch attempt, so a failed launch cannot leave a stale closed handle and prevent future attempts. No changes to service permissions, startup registration or access authorization.
+- Five unit/widget tests for the retry predicate, budget and timer cancellation/replacement. CI must compile and test the changes. No real network interruption, service restart, Windows reboot, login-screen session or throughput benchmark has been performed. No public Oracle endpoint has been enabled. Existing installer checks remain administrative extraction only.
