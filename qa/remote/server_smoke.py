@@ -83,6 +83,16 @@ def main():
             wait_for(lambda: tcp_ready(21115) and tcp_ready(21116), "ID and NAT TCP listeners")
             first = read_key(state)
             require(len(first) == 32, "public key decodes to 32 bytes")
+            # The pinned 1.1.16 listener waits for a client frame. The strict
+            # client waits for a server-signed KeyExchange first. This negative
+            # observation is a release blocker, NOT a security compatibility pass.
+            with socket.create_connection((HOST, 21116), timeout=1) as conn:
+                conn.settimeout(1.0)
+                try:
+                    initial = conn.recv(1)
+                except socket.timeout:
+                    initial = None
+                require(initial is None, "legacy server sends no initial signalling frame within one second")
             require((state / "id_ed25519").stat().st_mode & 0o077 == 0, "private key not readable by group or others")
             hbbr = start("hbbr", ["-k", "_"], state)
             wait_for(lambda: tcp_ready(21117), "relay TCP listener")
@@ -108,5 +118,6 @@ if __name__ == "__main__":
             "server_release": "1.1.16",
             "expected_archive_sha256": DIGEST,
             "checks": checks,
+            "oci_strict_signalling_compatibility": "BLOCKED: 1.1.16 lacks server-first authenticated key exchange",
             "not_tested": ["Windows client connection", "authentication handshake", "real relay traffic", "VPN deployment", "unattended access", "Windows reboot"],
         }, indent=2) + "\n")

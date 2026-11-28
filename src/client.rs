@@ -361,6 +361,7 @@ fn request_allows_tcp_punch(webrtc_sdp_offer: &str) -> bool {
 /// materialize (no public v6 address, offerer setup error) leaves this alone, because the
 /// relay fallback already covers a round that ends up with no usable direct transport.
 fn tcp_punch_allowed() -> bool {
+    if crate::common::remote_oci_requested() { return false; }
     crate::get_tcp_punch_enabled()
         || !(crate::get_udp_punch_enabled()
             || crate::get_ipv6_punch_enabled()
@@ -388,6 +389,14 @@ impl Client {
         (i32, String),
     )> {
         debug_assert!(peer == interface.get_id());
+        if crate::common::remote_oci_requested() && (use_ws() || Config::is_proxy()) {
+            bail!("Remote OCI requires pinned native TCP transport");
+        }
+        // Never allow the relay-only experimental profile to initiate a
+        // direct transport, without persisting an override of user settings.
+        if crate::common::remote_oci_requested() {
+            interface.get_lch().write().unwrap().force_relay = true;
+        }
         interface.update_direct(None);
         interface.update_received(false);
         match Self::_start(peer, key, token, conn_type, interface.clone()).await {
@@ -903,7 +912,7 @@ impl Client {
                 }
             }
         }
-        if !exchanged && legacy_secure {
+        if !exchanged && (legacy_secure || crate::common::remote_oci_requested()) {
             secure_tcp(&mut socket, &key)
                 .await
                 .map_err(|e| anyhow!("Failed to secure tcp: {}", e))?;
@@ -1847,7 +1856,7 @@ impl Client {
                 .await
                 .with_context(|| "Failed to connect to rendezvous server")?;
 
-            if !key.is_empty() && (!token.is_empty() || !switch_code.is_empty()) {
+            if crate::common::remote_oci_requested() || (!key.is_empty() && (!token.is_empty() || !switch_code.is_empty())) {
                 secure_tcp(&mut socket, key).await?;
             }
 
@@ -5412,6 +5421,11 @@ pub mod peer_online {
     }
 
     async fn create_online_stream() -> ResultType<Stream> {
+        // The legacy online query is unauthenticated; keep it off in OCI
+        // until a compatible authenticated server protocol is available.
+        if crate::common::remote_oci_requested() {
+            bail!("Remote OCI online query is unavailable");
+        }
         let (rendezvous_server, _servers, _contained) =
             crate::get_rendezvous_server(READ_TIMEOUT).await;
         if crate::common::is_remote_profile()

@@ -714,6 +714,12 @@ impl Drop for CheckTestNatType {
 }
 
 pub fn test_nat_type() {
+    // No external IPv6 probe or unauthenticated NAT probing in the
+    // experimental OCI profile; use the conservative relay NAT type.
+    if remote_oci_requested() {
+        Config::set_nat_type(NatType::SYMMETRIC as _);
+        return;
+    }
     test_ipv6_sync();
     use std::sync::atomic::{AtomicBool, Ordering};
     std::thread::spawn(move || {
@@ -1448,6 +1454,7 @@ pub fn is_public(url: &str) -> bool {
 }
 
 pub fn get_tcp_punch_enabled() -> bool {
+    if remote_oci_requested() { return false; }
     config::option2bool(
         keys::OPTION_ENABLE_TCP_PUNCH,
         &get_local_option(keys::OPTION_ENABLE_TCP_PUNCH),
@@ -1455,6 +1462,7 @@ pub fn get_tcp_punch_enabled() -> bool {
 }
 
 pub fn get_udp_punch_enabled() -> bool {
+    if remote_oci_requested() { return false; }
     config::option2bool(
         keys::OPTION_ENABLE_UDP_PUNCH,
         &get_local_option(keys::OPTION_ENABLE_UDP_PUNCH),
@@ -1462,6 +1470,7 @@ pub fn get_udp_punch_enabled() -> bool {
 }
 
 pub fn get_ipv6_punch_enabled() -> bool {
+    if remote_oci_requested() { return false; }
     config::option2bool(
         keys::OPTION_ENABLE_IPV6_PUNCH,
         &get_local_option(keys::OPTION_ENABLE_IPV6_PUNCH),
@@ -1469,6 +1478,7 @@ pub fn get_ipv6_punch_enabled() -> bool {
 }
 
 pub fn get_webrtc_enabled() -> bool {
+    if remote_oci_requested() { return false; }
     config::option2bool(
         keys::OPTION_ENABLE_WEBRTC,
         &get_local_option(keys::OPTION_ENABLE_WEBRTC),
@@ -1592,6 +1602,9 @@ async fn tcp_proxy_request(
     body: &[u8],
     headers: Vec<HeaderEntry>,
 ) -> ResultType<HttpProxyResponse> {
+    if is_remote_profile() {
+        bail!("Remote does not use the upstream HTTP proxy API");
+    }
     let tcp_addr = get_tcp_proxy_addr();
     if tcp_addr.is_empty() {
         bail!("No rendezvous server configured for TCP proxy");
@@ -1803,6 +1816,7 @@ where
 /// - 4xx responses are returned as-is (server is reachable, business logic error).
 /// - If fallback also fails, returns the original HTTP result (text or error).
 pub async fn post_request(url: String, body: String, header: &str) -> ResultType<String> {
+    if is_remote_profile() { bail!("Remote does not use the upstream HTTP API"); }
     with_tcp_proxy_fallback(
         &url,
         "POST",
@@ -1837,6 +1851,7 @@ pub async fn post_request_with_status(
     body: String,
     header: &str,
 ) -> ResultType<(u16, String)> {
+    if is_remote_profile() { bail!("Remote does not use the upstream HTTP API"); }
     if should_use_raw_tcp_for_api(&url) {
         return post_request_via_tcp_proxy_status(&url, &body, header).await;
     }
@@ -2128,6 +2143,7 @@ pub async fn http_request_sync(
     body: Option<String>,
     header: String,
 ) -> ResultType<String> {
+    if is_remote_profile() { bail!("Remote does not use the upstream HTTP API"); }
     with_tcp_proxy_fallback(
         &url,
         &method,
@@ -2420,6 +2436,15 @@ async fn secure_tcp_impl(conn: &mut Stream, key: &str, log_on_success: bool) -> 
     // as WebSocket Secure (wss://) already provides transport layer encryption.
     // This doesn't affect the end-to-end encryption between clients,
     // it only avoids redundant encryption between client and server.
+    if remote_oci_requested() {
+        if use_ws() || Config::is_proxy() || !remote_id_key(key) {
+            bail!("Remote OCI requires pinned native TCP signalling");
+        }
+        if !key_exchange(conn, key, log_on_success).await? {
+            bail!("Remote OCI server did not authenticate the signalling channel");
+        }
+        return Ok(());
+    }
     if use_ws() {
         return Ok(());
     }
@@ -2512,6 +2537,9 @@ async fn secure_tcp_silent(conn: &mut Stream, key: &str) -> ResultType<()> {
 /// `secure_tcp` keeps tolerating such a server, which the paths from before the exchange depend
 /// on. WebSocket is treated as `secure_tcp` treats it, as a transport that is encrypted already.
 pub async fn secure_tcp_required(conn: &mut Stream, key: &str) -> ResultType<()> {
+    if remote_oci_requested() {
+        return secure_tcp_impl(conn, key, true).await;
+    }
     if use_ws() {
         return Ok(());
     }

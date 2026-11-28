@@ -1552,6 +1552,11 @@ pub async fn change_id_shared(id: String, old_id: String) -> String {
 }
 
 pub async fn change_id_shared_(id: String, old_id: String) -> &'static str {
+    // Legacy ID changes can consult the unfiltered IPC server list.
+    // Keep that operation disabled pending a pinned authenticated protocol.
+    if crate::common::is_remote_profile() {
+        return "Remote ID changes are unavailable";
+    }
     if !hbb_common::is_valid_custom_id(&id) {
         log::debug!(
             "debugging invalid id: \"{id}\", len: {}, base64: \"{}\"",

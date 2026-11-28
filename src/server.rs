@@ -409,7 +409,8 @@ async fn create_relay_connection_(
     meta: ConnectionMeta,
 ) -> ResultType<()> {
     if crate::common::remote_oci_requested()
-        && (!secure || !crate::common::remote_relay_endpoint(&relay_server)) {
+        && (!secure || Config::is_proxy() || hbb_common::config::use_ws()
+            || !crate::common::remote_relay_endpoint(&relay_server)) {
         bail!("Remote OCI relay policy refused the request");
     }
     // The proxy's address family does not constrain the relay target.

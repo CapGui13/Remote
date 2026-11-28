@@ -699,6 +699,12 @@ impl RendezvousMediator {
     }
 
     pub async fn start(server: ServerPtr, host: String) -> ResultType<()> {
+        if crate::common::remote_oci_requested() {
+            if Config::is_proxy() || use_ws() || !crate::common::remote_id_endpoint(&host) {
+                bail!("Remote OCI requires pinned native TCP signalling");
+            }
+            return Self::start_tcp(server, host).await;
+        }
         log::info!("start rendezvous mediator of {}", host);
         //If the investment agent type is http or https, then tcp forwarding is enabled.
         if (cfg!(debug_assertions) && option_env!("TEST_TCP").is_some())
@@ -765,6 +771,12 @@ impl RendezvousMediator {
         );
 
         let mut socket = connect_tcp(&*self.host, CONNECT_TIMEOUT).await?;
+        if crate::common::remote_oci_requested() {
+            if !secure || !crate::common::remote_relay_endpoint(&relay_server) {
+                bail!("Remote OCI refused relay response");
+            }
+            crate::secure_tcp_required(&mut socket, &crate::get_key(true).await).await?;
+        }
         // A relay response carrying an answer carries this machine's ICE candidates with it, so
         // that half goes out only on an encrypted channel. A server that does not complete the
         // exchange loses the answer, not the relay: the response goes without it, on a fresh
@@ -809,6 +821,9 @@ impl RendezvousMediator {
     }
 
     async fn handle_intranet(&self, fla: FetchLocalAddr, server: ServerPtr) -> ResultType<()> {
+        if crate::common::remote_oci_requested() {
+            bail!("Remote OCI does not permit direct intranet transport");
+        }
         let addr = AddrMangle::decode(&fla.socket_addr);
         let last = *LAST_MSG.lock().await;
         *LAST_MSG.lock().await = (addr, Instant::now());
@@ -1099,6 +1114,9 @@ impl RendezvousMediator {
     }
 
     async fn handle_punch_hole(&self, ph: PunchHole, server: ServerPtr) -> ResultType<()> {
+        if crate::common::remote_oci_requested() {
+            bail!("Remote OCI does not permit direct punch requests");
+        }
         let mut peer_addr = AddrMangle::decode(&ph.socket_addr);
         let last = *LAST_MSG.lock().await;
         *LAST_MSG.lock().await = (peer_addr, Instant::now());
