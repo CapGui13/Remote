@@ -8,6 +8,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Ready", "Prêt"),
         ("Established", "Établie"),
         ("connecting_status", "Connexion au réseau RustDesk…"),
+        ("remote_public_server_warning", "Serveur public actif — configurer un serveur privé"),
         ("Enable service", "Activer le service"),
         ("Start service", "Démarrer le service"),
         ("Service is running", "Le service est en cours d’exécution"),

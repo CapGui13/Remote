@@ -1,4 +1,4 @@
-name: Remote - Windows x64 preview
+name: Remote - Windows x64 identity candidate
 on:
   workflow_dispatch:
   push:
@@ -53,6 +53,22 @@ env:
   FLUTTER_RUST_BRIDGE_VERSION: "1.80.1"
 
 jobs:
+  verify-private-relay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test private server configuration and installer identity
+        run: python3 -m unittest discover -s deploy/remote-server -p 'test_*.py' -v
+      - name: Validate compose without deploying
+        working-directory: deploy/remote-server
+        env:
+          REMOTE_BIND_IP: 100.64.10.20
+          REMOTE_SERVER_IMAGE: rustdesk/rustdesk-server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        run: docker compose config --quiet
+
   generate-bridge:
     runs-on: ${{ matrix.job.os }}
     timeout-minutes: 180
@@ -162,7 +178,7 @@ jobs:
 
   build-for-windows-flutter:
     name: ${{ matrix.job.target }}
-    needs: [build-RustDeskTempTopMostWindow, generate-bridge]
+    needs: [build-RustDeskTempTopMostWindow, generate-bridge, verify-private-relay]
     runs-on: ${{ matrix.job.os }}
     timeout-minutes: 180
     strategy:
@@ -284,6 +300,8 @@ jobs:
           # --hwcodec is shared by all Windows targets; per-target extras (e.g. --vram) come from the matrix
           python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec ${{ matrix.job.build-args }}
           mv ./flutter/build/windows/${{ matrix.job.flutter-arch }}/runner/Release ./rustdesk
+          Move-Item ./rustdesk/rustdesk.exe ./rustdesk/Remote.exe
+          if (!(Test-Path ./rustdesk/Remote.exe)) { throw 'Remote.exe missing' }
 
           # Download usbmmidd_v2.zip and extract it to ./rustdesk
           Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
@@ -362,7 +380,7 @@ jobs:
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
           pip3 install -r requirements.txt
-          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/Remote.exe
           popd
           mkdir -p ./SignOutput
           mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe
@@ -382,7 +400,7 @@ jobs:
         # is x64 / ARM64; the produced Package.msi is globbed since its bin/<platform>/ dir varies.
         run: |
           pushd ./res/msi
-          python preprocess.py --arp -d ../../rustdesk
+          python preprocess.py --arp --app-name Remote --manufacturer "Remote project (based on RustDesk)" -d ../../rustdesk
           nuget restore msi.sln
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
@@ -398,8 +416,8 @@ jobs:
           }
           @(
             'REMOTE PREVIEW - NOT A PRODUCTION RELEASE'
-            'Upstream engine and MSI/service identity remain RustDesk.'
-            'Do not install over an existing RustDesk installation.'
+            'Primary native and MSI identity now targets Remote; shared components remain under audit.'
+            'Do not install on a machine with RustDesk installed: cohabitation not yet validated.'
             'Unsigned packages; use isolated authorized test machines only.'
             'Private relay and physical unattended-access tests are not validated.'
             "Source commit: $env:GITHUB_SHA"
@@ -419,7 +437,7 @@ jobs:
       - name: Upload unsigned baseline packages
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: remote-windows-x64-preview-unsigned
+          name: remote-windows-x64-identity-candidate-unsigned
           path: ./SignOutput/*
           if-no-files-found: error
           retention-days: 14

@@ -1,0 +1,23 @@
+# Bind only to a deliberately selected private/VPN host address.
+# Run validate_config.py before starting; do not expose ports on the internet.
+services:
+  hbbs:
+    image: ${REMOTE_SERVER_IMAGE:?Set a verified pinned image digest}
+    command: ["hbbs", "-r", "${REMOTE_BIND_IP:?Set your private VPN address}:21117", "-k", "_"]
+    volumes:
+      - ./data:/root
+    ports:
+      - "${REMOTE_BIND_IP}:21115:21115/tcp"
+      - "${REMOTE_BIND_IP}:21116:21116/tcp"
+      - "${REMOTE_BIND_IP}:21116:21116/udp"
+    restart: unless-stopped
+    depends_on:
+      - hbbr
+  hbbr:
+    image: ${REMOTE_SERVER_IMAGE:?Set a verified pinned image digest}
+    command: ["hbbr", "-k", "_"]
+    volumes:
+      - ./data:/root
+    ports:
+      - "${REMOTE_BIND_IP}:21117:21117/tcp"
+    restart: unless-stopped

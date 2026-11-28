@@ -41,7 +41,9 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   double? get height => bind.isIncomingOnly() ? null : em * 3;
 
   void onUsePublicServerGuide() {
-    const url = "https://rustdesk.com/pricing";
+    final url = appName == 'Remote'
+        ? "https://github.com/CapGui13/Remote/blob/remote/windows-v1/docs/REMOTE-PRIVATE-NETWORK.md"
+        : "https://rustdesk.com/pricing";
     canLaunchUrlString(url).then((can) {
       if (can) {
         launchUrlString(url);
@@ -94,7 +96,9 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
                       children: [
                         Flexible(
                           child: Text(
-                            translate('setup_server_tip'),
+                            appName == 'Remote'
+                                ? translate('remote_public_server_warning')
+                                : translate('setup_server_tip'),
                             style: TextStyle(
                                 decoration: TextDecoration.underline,
                                 fontSize: em),

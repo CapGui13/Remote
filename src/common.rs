@@ -128,7 +128,19 @@ pub fn init_sodium() {
     }
 }
 
+// The Windows fork uses its own primary identity before reading configuration.
+// Keep the upstream signed custom-client loader and authentication intact.
+#[cfg(windows)]
+fn initialize_remote_identity() {
+    static INITIALIZED: std::sync::Once = std::sync::Once::new();
+    INITIALIZED.call_once(|| {
+        *config::APP_NAME.write().unwrap() = "Remote".to_owned();
+    });
+}
+
 pub fn global_init() -> bool {
+    #[cfg(windows)]
+    initialize_remote_identity();
     init_sodium();
     #[cfg(all(target_os = "linux", feature = "drm"))]
     crate::platform::linux::dispatch_wayland_display_probe();
@@ -2516,6 +2528,8 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    #[cfg(windows)]
+    initialize_remote_identity();
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());

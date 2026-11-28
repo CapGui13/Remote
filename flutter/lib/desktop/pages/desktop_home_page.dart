@@ -81,14 +81,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     final isOutgoingOnly = bind.isOutgoingOnly();
     final children = <Widget>[
       if (!isOutgoingOnly) buildPresetPasswordWarning(),
-      if (bind.isCustomClient())
+      if (bind.isCustomClient() && appName != 'Remote')
         Align(
           alignment: Alignment.center,
           child: loadPowered(context),
         ),
       Align(
         alignment: Alignment.center,
-        child: isWindows && !bind.isCustomClient()
+        child: isWindows && appName == 'Remote'
             ? RemoteBrand(attribution: translate('powered_by_me'))
             : loadLogo(),
       ),

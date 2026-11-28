@@ -156,6 +156,11 @@ def read_lines_and_start_index(file_path, tag_start, tag_end):
     return lines, index_start
 
 
+def remote_component_guid(kind, identity):
+    # Stable and distinct from upstream MSI component IDs across Remote upgrades.
+    return uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/CapGui13/Remote/msi/" + kind + "/" + identity.casefold())
+
+
 def insert_components_between_tags(lines, index_start, app_name, dist_dir, template=False):
     indent = g_indent_unit * 3
     path = Path(dist_dir)
@@ -184,8 +189,9 @@ def insert_components_between_tags(lines, index_start, app_name, dist_dir, templ
             # Don't generate Component Id and File Id like 'Component_{idx}' and 'File_{idx}'
             # because it will cause error
             # "Error WIX0130	The primary key 'xxxx' is duplicated in table 'Directory'"
+            component_guid = remote_component_guid("file", relative) if app_name == "Remote" else uuid.uuid4()
             to_insert_lines = f"""
-{indent}<Component Guid="{uuid.uuid4()}" {dir_attr}{condition_attr}>
+{indent}<Component Guid="{component_guid}" {dir_attr}{condition_attr}>
 {indent}{g_indent_unit}<File Source="{file_path.as_posix()}" KeyPath="yes" Checksum="yes"{disk_attr} />
 {indent}</Component>
 """
@@ -510,7 +516,7 @@ def update_license_file(app_name):
         f.write(license_content)
 
 
-def replace_component_guids_in_wxs():
+def replace_component_guids_in_wxs(app_name):
     langs_dir = Path(sys.argv[0]).parent.joinpath("Package")
     for file_path in langs_dir.glob("**/*.wxs"):
         with open(file_path, "r", encoding="utf-8") as f:
@@ -520,7 +526,8 @@ def replace_component_guids_in_wxs():
         for i, line in enumerate(lines):
             match = re.search(r'Component.+Guid="([^"]+)"', line)
             if match:
-                lines[i] = re.sub(r'Guid="[^"]+"', f'Guid="{uuid.uuid4()}"', line)
+                new_guid = remote_component_guid("upstream", match.group(1)) if app_name == "Remote" else uuid.uuid4()
+                lines[i] = re.sub(r'Guid="[^"]+"', f'Guid="{new_guid}"', line)
 
         with open(file_path, "w", encoding="utf-8") as f:
             f.writelines(lines)
@@ -539,13 +546,14 @@ if __name__ == "__main__":
     if not init_global_vars(dist_dir, app_name, args):
         sys.exit(-1)
 
-    update_license_file(app_name)
+    if app_name != "Remote":
+        update_license_file(app_name)  # Preserve upstream license and attribution for Remote.
 
     if not gen_pre_vars(args, dist_dir):
         sys.exit(-1)
 
     if app_name != "RustDesk":
-        replace_component_guids_in_wxs()
+        replace_component_guids_in_wxs(app_name)
 
     if not gen_upgrade_info():
         sys.exit(-1)
