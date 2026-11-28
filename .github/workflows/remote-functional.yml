@@ -9,6 +9,8 @@ on:
       - 'qa/remote/**'
       - 'src/remote_endpoint.rs'
       - 'deploy/remote-oci/**'
+      - 'src/remote_tls.rs'
+      - 'src/remote_tls/**'
 permissions:
   contents: read
 jobs:
@@ -75,6 +77,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/remote-executables"
           install -m 755 "$hbbs" "$RUNNER_TEMP/remote-executables/hbbs"
           install -m 755 "$hbbr" "$RUNNER_TEMP/remote-executables/hbbr"
+      - name: Compile native Rust TLS laboratory client
+        shell: bash
+        run: |
+          cargo build --manifest-path qa/remote/native-transport/Cargo.toml --release
+          cargo test --manifest-path qa/remote/native-transport/Cargo.toml --release
       - name: Run real server without any external network route
         shell: bash
         run: |
@@ -82,8 +89,8 @@ jobs:
           sudo unshare --net bash -euc '
             ip link set lo up
             ip address add 10.77.0.1/32 dev lo
-            exec runuser -u "$1" -- python3 "$2" "$3" "$4"
-          ' _ "$(id -un)" "$GITHUB_WORKSPACE/qa/remote/server_smoke.py" "$RUNNER_TEMP/remote-executables" "$RUNNER_TEMP/remote-qa/SERVER-SMOKE.json"
+            exec runuser -u "$1" -- env REMOTE_NATIVE_LAB="$5" python3 "$2" "$3" "$4"
+          ' _ "$(id -un)" "$GITHUB_WORKSPACE/qa/remote/server_smoke.py" "$RUNNER_TEMP/remote-executables" "$RUNNER_TEMP/remote-qa/SERVER-SMOKE.json" "$GITHUB_WORKSPACE/qa/remote/native-transport/target/release/remote-native-lab"
       - name: Upload non-sensitive results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

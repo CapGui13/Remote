@@ -89,6 +89,18 @@ async def run(state):
             await writer.drain()
             return reader, writer
         try:
+            native = os.environ.get("REMOTE_NATIVE_LAB")
+            if native:
+                # The files are ephemeral. No private material enters the logs or repository.
+                der_ca, der_cert, der_key = [root / n for n in ("ca.der", "device.der", "device-key.der")]
+                for pem, der in ((ca, der_ca), (a[0], der_cert)):
+                    subprocess.run(["openssl", "x509", "-in", str(pem), "-outform", "DER", "-out", str(der)], check=True)
+                subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", str(a[1]), "-outform", "DER", "-out", str(der_key)], check=True)
+                proc = await asyncio.create_subprocess_exec(native, f"127.0.0.1:{port}", str(der_ca), str(der_cert), str(der_key))
+                if await asyncio.wait_for(proc.wait(), 20) != 0:
+                    raise RuntimeError("native TLS protocol checks failed")
+            else:
+                raise RuntimeError("native TLS lab executable missing")
             # Actual UDP registration and subsequent heartbeat on the same
             # tunnel. No password, control session or real device.
             for identity, peer in [(a, b"labpeerA"), (b, b"labpeerB")]:
