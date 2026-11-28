@@ -11,8 +11,6 @@ services:
       - "${REMOTE_BIND_IP}:21116:21116/tcp"
       - "${REMOTE_BIND_IP}:21116:21116/udp"
     restart: unless-stopped
-    depends_on:
-      - hbbr
   hbbr:
     image: ${REMOTE_SERVER_IMAGE:?Set a verified pinned image digest}
     command: ["hbbr", "-k", "_"]
