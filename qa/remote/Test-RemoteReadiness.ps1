@@ -4,6 +4,7 @@ param(
     [string]$ReportPath = ''
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'RemoteStartupState.ps1')
 if ($ServerIPv4) {
     $ip = $null
     if (-not [System.Net.IPAddress]::TryParse($ServerIPv4, [ref]$ip) -or
@@ -41,6 +42,7 @@ $r = [ordered]@{
     remote_service_present = [bool]$service
     remote_service_state = if ($service) { [string]$service.State } else { 'NOT INSTALLED' }
     remote_service_start_mode = if ($service) { [string]$service.StartMode } else { 'NOT INSTALLED' }
+    remote_startup_assessment = Get-RemoteStartupState -Present ([bool]$service) -State ([string]$service.State) -StartMode ([string]$service.StartMode)
     remote_executable_present = $exePresent
     rustdesk_service_present = [bool]$legacy
     network_checks = if ($ServerIPv4) { 'TCP ONLY' } else { 'NOT REQUESTED' }

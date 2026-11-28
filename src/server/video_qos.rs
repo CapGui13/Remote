@@ -252,7 +252,9 @@ impl UserDelay {
         if self.delay_history.is_empty() {
             return DELAY_THRESHOLD_150MS;
         }
-        let avg_delay = self.delay_history.iter().sum::<u32>() / self.delay_history.len() as u32;
+        // Two extreme delay samples must not overflow a u32 accumulator.
+        let avg_delay = (self.delay_history.iter().map(|&v| u64::from(v)).sum::<u64>()
+            / self.delay_history.len() as u64) as u32;
         avg_delay.saturating_sub(self.rtt_calculator.get_rtt().unwrap_or_default())
     }
 }
@@ -420,6 +422,7 @@ impl VideoQoS {
         }
         if let Some(user) = self.users.get_mut(&id) {
             user.custom_fps = Some(fps);
+            self.adjust_fps();
         }
     }
 
@@ -429,6 +432,7 @@ impl VideoQoS {
         }
         if let Some(user) = self.users.get_mut(&id) {
             user.auto_adjust_fps = Some(fps);
+            self.adjust_fps();
         }
     }
 
@@ -605,7 +609,7 @@ impl VideoQoS {
             return;
         }
         user.delay.stall_ticks = user.delay.stall_ticks.saturating_add(1);
-        user.delay.add_delay(elapsed as u32);
+        user.delay.add_delay(elapsed.min(u128::from(u32::MAX)) as u32);
         // Halve for every second the probe stays out beyond the first: two seconds
         // halve, three quarter, and so on down to the floor.
         let reference = match user.delay.stall_reference_fps {
@@ -617,7 +621,7 @@ impl VideoQoS {
                 reference
             }
         };
-        let divisor = 1u32 << ((elapsed / 1000) as u32).saturating_sub(1).min(5);
+        let divisor = 1u32 << (elapsed / 1000).saturating_sub(1).min(5) as u32;
         let user_cap = user.fps_cap();
         // The floor is a floor, not a lift: a target already below it stays.
         let current = user.delay.fps.unwrap_or(reference);
@@ -757,7 +761,7 @@ impl VideoQoS {
 
         // Calculate ratio for adding 150kbps bandwidth
         let ratio_add_150kbps = if current_bitrate > 0 {
-            Some((current_bitrate + 150) as f32 * current_ratio / current_bitrate as f32)
+            Some((f64::from(current_bitrate) + 150.0) as f32 * current_ratio / current_bitrate as f32)
         } else {
             None
         };
@@ -904,6 +908,34 @@ mod tests {
             qos.user_network_delay(1, delay);
             assert_eq!(qos.fps(), FPS);
         }
+    }
+
+    #[test]
+    fn extreme_delay_samples_do_not_overflow() {
+        let mut delay = UserDelay::default();
+        delay.add_delay(u32::MAX);
+        delay.add_delay(u32::MAX);
+        assert_eq!(delay.avg_delay(), u32::MAX);
+    }
+
+    #[test]
+    fn viewer_fps_caps_apply_without_waiting_for_a_probe() {
+        let mut qos = stable_qos();
+        qos.user_custom_fps(1, 8);
+        assert_eq!(qos.fps(), 8);
+        qos.user_auto_adjust_fps(1, 4);
+        assert_eq!(qos.fps(), 4);
+        qos.user_custom_fps(1, 0);
+        qos.user_auto_adjust_fps(1, MAX_FPS + 1);
+        assert_eq!(qos.fps(), 4);
+    }
+
+    #[test]
+    fn huge_outstanding_probe_saturates_instead_of_wrapping() {
+        let mut qos = stable_qos();
+        qos.user_delay_response_elapsed(1, u128::MAX);
+        assert_eq!(qos.fps(), MIN_AUTO_FPS);
+        assert_eq!(qos.users.get(&1).unwrap().delay.delay_history.back(), Some(&u32::MAX));
     }
 
     #[test]

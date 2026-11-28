@@ -70,6 +70,9 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
+      - name: Test startup status classifier
+        shell: pwsh
+        run: ./qa/remote/Test-RemoteStartupState.ps1
       - name: Run read-only diagnostic on clean Windows
         shell: pwsh
         run: |
@@ -80,6 +83,7 @@ jobs:
             throw 'Unexpected Remote installation on clean runner'
           }
           if ($r.network_checks -ne 'NOT REQUESTED') { throw 'Unexpected network probe' }
+          if ($r.remote_startup_assessment -ne 'NOT INSTALLED') { throw 'Unexpected startup status' }
       - name: Upload diagnostic self-test
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:

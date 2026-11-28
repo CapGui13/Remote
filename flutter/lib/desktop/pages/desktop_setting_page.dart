@@ -507,6 +507,12 @@ class _GeneralState extends State<_General> {
       }
 
       return _Card(title: 'Service', children: [
+        if (isWindows && appName == 'Remote')
+          Padding(
+            padding: const EdgeInsets.fromLTRB(15, 5, 15, 10),
+            child: Text(translate('remote_service_guide'),
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
         _Button(serviceStop.value ? 'Start' : 'Stop', () {
           () async {
             serviceBtnEnabled.value = false;
@@ -2110,6 +2116,12 @@ class _DisplayState extends State<_Display> {
     final isOptFixed = isOptionFixed(kOptionImageQuality);
     final groupValue = bind.mainGetUserDefaultOption(key: kOptionImageQuality);
     return _Card(title: 'Default Image Quality', children: [
+      if (isWindows && appName == 'Remote')
+        Padding(
+          padding: const EdgeInsets.fromLTRB(15, 5, 15, 10),
+          child: Text(translate('remote_video_quality_guide'),
+              style: Theme.of(context).textTheme.bodySmall),
+        ),
       _Radio(context,
           value: kRemoteImageQualityBest,
           groupValue: groupValue,
