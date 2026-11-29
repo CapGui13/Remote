@@ -66,6 +66,31 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             LabLedger.load(self.path, self.clock)
 
+    def test_stale_snapshot_cannot_undo_revocation(self):
+        self.ledger.enroll(self.a, "labpeerA", 200)
+        stale = LabLedger.load(self.path, self.clock)
+        self.ledger.revoke(self.a)
+        with self.assertRaises(ValueError):
+            stale.enroll(self.b, "labpeerB", 300)
+        current = LabLedger.load(self.path, self.clock)
+        self.assertIsNone(current.lookup(self.a))
+        self.assertIsNone(current.lookup(self.b))
+
+    def test_changed_directory_permissions_refuse_mutation(self):
+        self.path.parent.chmod(0o755)
+        try:
+            with self.assertRaises(ValueError):
+                self.ledger.enroll(self.a, "labpeerA", 200)
+        finally:
+            self.path.parent.chmod(0o700)
+        self.assertIsNone(LabLedger.load(self.path, self.clock).lookup(self.a))
+
+    def test_hardlinked_ledger_rejected(self):
+        alias = self.path.with_name("hardlink")
+        alias.hardlink_to(self.path)
+        with self.assertRaises(ValueError):
+            LabLedger.load(self.path, self.clock)
+
     def test_duplicate_json_and_symlink_rejected(self):
         self.path.write_text('{"version":1,"version":1,"records":{}}')
         with self.assertRaises(ValueError):

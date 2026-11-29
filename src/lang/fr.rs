@@ -19,6 +19,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("remote_setup_security_detail", "Choisissez les autorisations et un mot de passe permanent unique dans les paramètres de sécurité. N’accordez l’accès qu’aux personnes autorisées."),
         ("remote_setup_network_title", "Réseau privé"),
         ("remote_setup_network_detail", "Vérifiez le serveur privé et sa clé de confiance dans les paramètres réseau. L’inscription Internet est encore désactivée."),
+        ("remote_setup_revoke_title", "Retrait d’un accès"),
+        ("remote_setup_revoke_detail", "Si vous ne souhaitez plus autoriser un accès, ouvrez les paramètres de sécurité, retirez les autorisations concernées et changez le mot de passe permanent. Vérifiez ensuite que l’ancien accès est refusé. La révocation par certificat Internet n’est pas encore active."),
         ("remote_setup_verify_title", "Vérification réelle"),
         ("remote_setup_verify_detail", "Testez une connexion authentifiée sur vos deux PC, puis après redémarrage. Cette liste ne vérifie pas automatiquement ces étapes."),
         ("remote_unattended_home", "Configurez une fois le service Windows et un mot de passe unique. Aucun accès n’est activé par ce raccourci."),

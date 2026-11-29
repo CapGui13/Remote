@@ -75,6 +75,8 @@ void main() {
                 actionLabel: 'Open security', onOpen: () => opened.add('security')),
             const RemoteSetupStep(title: 'Unavailable network',
                 description: 'Not enabled', actionLabel: 'Open network'),
+            RemoteSetupStep(title: 'Remove access', description: 'Revoke permissions',
+                actionLabel: 'Review access', onOpen: () => opened.add('revoke')),
           ],
           note: 'Preview, not ready',
         )))));
@@ -85,6 +87,10 @@ void main() {
     expect(find.text('Preview, not ready'), findsOneWidget);
     await tester.tap(find.text('Open security'));
     expect(opened, ['security']);
+    expect(find.text('3. Remove access'), findsOneWidget);
+    await tester.ensureVisible(find.text('Review access'));
+    await tester.tap(find.text('Review access'));
+    expect(opened, ['security', 'revoke']);
     expect(tester.takeException(), isNull);
   });
 

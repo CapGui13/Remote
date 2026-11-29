@@ -14,6 +14,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("remote_setup_security_detail", "Choose permissions and a unique permanent password in Security settings. Only grant access to authorized people."),
         ("remote_setup_network_title", "Private network"),
         ("remote_setup_network_detail", "Check the private server and trust key in Network settings. Internet enrollment is still disabled."),
+        ("remote_setup_revoke_title", "Remove access"),
+        ("remote_setup_revoke_detail", "To withdraw access, open Security settings, remove the relevant permissions and change the permanent password. Then verify that old access is refused. Internet certificate revocation is not active yet."),
         ("remote_setup_verify_title", "Real verification"),
         ("remote_setup_verify_detail", "Test an authenticated connection between your two PCs, then after restarting. This checklist does not automatically verify these steps."),
         ("remote_unattended_home", "Set up the Windows service and a unique password once. This shortcut does not enable access."),

@@ -103,6 +103,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                   step('remote_setup_security_title', 'remote_setup_security_detail', SettingsTabKey.safety),
                   step('remote_setup_network_title', 'remote_setup_network_detail', SettingsTabKey.network),
                   step('remote_setup_verify_title', 'remote_setup_verify_detail', null),
+                  step('remote_setup_revoke_title', 'remote_setup_revoke_detail', SettingsTabKey.safety),
                 ],
                 note: translate('remote_tls_preview_status'),
               ),

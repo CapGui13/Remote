@@ -46,9 +46,12 @@ class LabLedger:
         self.clock = clock
         validate(records)
         self.records = {k: dict(v) for k, v in records.items()}
-        parent = self.path.parent.stat()
-        if parent.st_uid != os.getuid() or stat.S_IMODE(parent.st_mode) & 0o077:
-            raise ValueError("ledger directory must be owner-only")
+        self.check_parent()
+
+    def check_parent(self):
+        parent = self.path.parent.lstat()
+        if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.getuid() or stat.S_IMODE(parent.st_mode) & 0o077:
+            raise ValueError("ledger directory must be a real owner-only directory")
 
     @classmethod
     def create(cls, path, clock=time.time):
@@ -66,7 +69,7 @@ class LabLedger:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as stream:
             st = os.fstat(stream.fileno())
-            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
                 raise ValueError("ledger must be owner-only regular file")
             raw = stream.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
@@ -77,6 +80,11 @@ class LabLedger:
         return cls(path, data["records"], clock)
 
     def commit(self, records):
+        self.check_parent()
+        # Detect a changed or replaced snapshot before writing. This is a
+        # single-writer lab guard, not a transactional multi-writer lock.
+        if LabLedger.load(self.path, self.clock).records != self.records:
+            raise ValueError("ledger snapshot changed; reload explicitly")
         validate(records)
         data = json.dumps({"version": 1, "records": records}, sort_keys=True, separators=(",", ":")).encode()
         if len(data) > MAX_BYTES:
