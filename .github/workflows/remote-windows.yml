@@ -186,7 +186,7 @@ jobs:
       target_version: Windows10
 
   build-for-windows-flutter:
-    name: ${{ matrix.job.target }}
+    name: ${{ matrix.job.target }} - ${{ matrix.job.lane }}
     needs: [build-RustDeskTempTopMostWindow, generate-bridge, verify-private-relay]
     runs-on: ${{ matrix.job.os }}
     timeout-minutes: 180
@@ -203,6 +203,16 @@ jobs:
               flutter-arch: x64,
               vcpkg-triplet: x64-windows-static,
               build-args: "--vram",
+              lane: package,
+            }
+          - {
+              target: x86_64-pc-windows-msvc,
+              os: windows-2022,
+              arch: x86_64,
+              flutter-arch: x64,
+              vcpkg-triplet: x64-windows-static,
+              build-args: "--vram",
+              lane: rust-tests,
             }
     steps:
       - name: Export GitHub Actions cache environment variables
@@ -276,7 +286,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
-          prefix-key: ${{ matrix.job.os }}
+          prefix-key: ${{ matrix.job.os }}-parallel-${{ matrix.job.lane }}
 
       - name: Setup vcpkg with Github Actions binary cache
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
@@ -330,6 +340,7 @@ jobs:
           key: remote-vcpkg-v1-${{ runner.os }}-${{ matrix.job.vcpkg-triplet }}-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
 
       - name: Build rustdesk
+        if: ${{ matrix.job.lane == 'package' }}
         run: |
           # Windows: build RustDesk
           # --hwcodec is shared by all Windows targets; per-target extras (e.g. --vram) come from the matrix
@@ -375,11 +386,13 @@ jobs:
           }
 
       - name: Test Flutter branding and existing connection UI
+        if: ${{ matrix.job.lane == 'package' }}
         working-directory: flutter
         shell: pwsh
         run: flutter test --no-pub test/remote_brand_test.dart test/remote_quick_actions_test.dart test/remote_retry_test.dart test/id_formatter_test.dart test/request_approval_menu_test.dart
 
       - name: Run the Rust tests
+        if: ${{ matrix.job.lane == 'rust-tests' }}
         # x86_64 only: the tests are the same code on arm64, and that runner is the slow one.
         shell: bash
         run: |
@@ -402,6 +415,7 @@ jobs:
           cargo test --locked --release -p clipboard
 
       - name: find Runner.res
+        if: ${{ matrix.job.lane == 'package' }}
         # Windows: find Runner.res (compiled from ./flutter/windows/runner/Runner.rc), copy to ./Runner.res
         # Runner.rc does not contain actual version, but Runner.res does
         continue-on-error: true
@@ -418,12 +432,14 @@ jobs:
           fi
 
       - name: Download RustDeskTempTopMostWindow artifacts
+        if: ${{ matrix.job.lane == 'package' }}
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: ${{ matrix.job.arch == 'aarch64' && 'topmostwindow-artifacts-ARM64' || 'topmostwindow-artifacts-x64' }}
           path: "./rustdesk"
 
       - name: Build self-extracted executable
+        if: ${{ matrix.job.lane == 'package' }}
         shell: bash
         run: |
           sed -i '/dpiAware/d' res/manifest.xml
@@ -435,6 +451,7 @@ jobs:
           mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe
 
       - name: Add MSBuild to PATH
+        if: ${{ matrix.job.lane == 'package' }}
         uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
         with:
           # Select the MSBuild process architecture; -p:Platform sets the MSI target.
@@ -444,6 +461,7 @@ jobs:
           msbuild-architecture: ${{ matrix.job.arch == 'aarch64' && 'arm64' || 'x86' }}
 
       - name: Build msi
+        if: ${{ matrix.job.lane == 'package' }}
         # Builds the MSI for the matrix arch. res/msi (WiX v4 + native CustomActions) carries
         # both x64 and ARM64 platform configs; WcaUtil/DUtil ship arm64 libs. msbuild platform
         # is x64 / ARM64; the produced Package.msi is globbed since its bin/<platform>/ dir varies.
@@ -457,11 +475,13 @@ jobs:
           mv $msi.FullName ../../SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
           sha256sum ../../SignOutput/rustdesk-*.msi
       - name: Audit MSI identity and administrative extraction
+        if: ${{ matrix.job.lane == 'package' }}
         shell: pwsh
         run: |
           $msi = Get-ChildItem ./SignOutput/*.msi | Select-Object -First 1
           ./scripts/remote/Test-RemoteMsi.ps1 -MsiPath $msi.FullName -ExpectedExe ./rustdesk/Remote.exe -ReportDir ./SignOutput
       - name: Prepare preview provenance
+        if: ${{ matrix.job.lane == 'package' }}
         shell: pwsh
         run: |
           $packages = Get-ChildItem ./SignOutput -File
@@ -470,6 +490,7 @@ jobs:
           }
           @(
             'REMOTE PREVIEW - NOT A PRODUCTION RELEASE'
+            'STAGING ONLY - full parallel CI gate not yet passed; do not install or distribute.'
             'Primary native and MSI identity now targets Remote; shared components remain under audit.'
             'Do not install on a machine with RustDesk installed: cohabitation not yet validated.'
             'Unsigned packages; use isolated authorized test machines only.'
@@ -480,6 +501,7 @@ jobs:
             "Workflow run: $env:GITHUB_RUN_ID"
           ) | Set-Content ./SignOutput/PREVIEW.txt -Encoding utf8
       - name: Verify and hash Windows packages
+        if: ${{ matrix.job.lane == 'package' }}
         shell: pwsh
         run: |
           $files = Get-ChildItem ./SignOutput -File | Where-Object { $_.Extension -in '.exe', '.msi' }
@@ -490,10 +512,61 @@ jobs:
             $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
           } | Set-Content ./SignOutput/SHA256SUMS.txt -Encoding ascii
-      - name: Upload unsigned baseline packages
+      - name: Upload unvalidated staging packages
+        if: ${{ matrix.job.lane == 'package' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: remote-windows-x64-unvalidated-stage
+          path: ./SignOutput/*
+          if-no-files-found: error
+          retention-days: 2
+
+  validated-candidate:
+    name: Verify both lanes and publish unsigned CI candidate
+    needs: [build-for-windows-flutter]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - name: Download staging packages from this successful run only
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: remote-windows-x64-unvalidated-stage
+          path: candidate
+      - name: Check provenance and package integrity after both lanes pass
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          root = Path('candidate')
+          preview = root / 'PREVIEW.txt'
+          lines = preview.read_text(encoding='utf-8-sig').splitlines()
+          if f"Source commit: {os.environ['GITHUB_SHA']}" not in lines or f"Workflow run: {os.environ['GITHUB_RUN_ID']}" not in lines:
+              raise SystemExit('Candidate provenance mismatch')
+          staging = 'STAGING ONLY - full parallel CI gate not yet passed; do not install or distribute.'
+          if lines.count(staging) != 1 or 'REMOTE PREVIEW - NOT A PRODUCTION RELEASE' not in lines:
+              raise SystemExit('Unexpected preview status')
+          packages = {p.name: p for p in root.iterdir() if p.is_file() and p.suffix.lower() in ('.msi', '.exe')}
+          if sorted(p.suffix.lower() for p in packages.values()) != ['.exe', '.msi']:
+              raise SystemExit('Expected one MSI and one EXE')
+          expected = set()
+          for name, p in packages.items():
+              h = hashlib.sha256()
+              with p.open('rb') as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b''):
+                      h.update(chunk)
+              expected.add(f'{h.hexdigest()}  {name}')
+          records = (root / 'SHA256SUMS.txt').read_text(encoding='ascii').splitlines()
+          if len(records) != 2 or set(records) != expected:
+              raise SystemExit('Package checksum mismatch')
+          lines[lines.index(staging)] = 'Both Windows CI lanes passed on this commit. Not approved for production or installation on real machines.'
+          preview.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          print('Same-run provenance and both package hashes verified.')
+          PY
+      - name: Upload unsigned baseline packages after full CI gate
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: remote-windows-x64-private-candidate-unsigned
-          path: ./SignOutput/*
+          path: candidate/*
           if-no-files-found: error
           retention-days: 14
