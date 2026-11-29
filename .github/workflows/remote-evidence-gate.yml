@@ -1,0 +1,114 @@
+name: Remote - candidate evidence consistency
+on:
+  push:
+    branches: [remote/windows-v1]
+    paths: ['.github/workflows/remote-evidence-gate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: remote-windows-x64-private-candidate-unsigned
+          run-id: 46322871608
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: remote-msi-readonly-audit
+          run-id: 46326006195
+          github-token: ${{ github.token }}
+          path: audit
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: remote-build-dependency-inventory
+          run-id: 46326006195
+          github-token: ${{ github.token }}
+          path: inventory
+      - name: Correlate reports and exercise negative cases without executing packages
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import copy, hashlib, json, re, uuid
+          from pathlib import Path
+          SHA = '848f30d75bc3c8f3ee2d044255fed55d7a61b53e'
+          RUN = 46322871608
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+          def load(path):
+              return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+          root = Path('candidate')
+          files = sorted(p for p in root.iterdir() if p.is_file() and p.suffix.lower() in ('.msi', '.exe'))
+          require(sorted(p.suffix.lower() for p in files) == ['.exe', '.msi'], 'Package count')
+          hashes = {}
+          for p in files:
+              h = hashlib.sha256()
+              with p.open('rb') as f:
+                  for chunk in iter(lambda: f.read(1024*1024), b''):
+                      h.update(chunk)
+              hashes[p.name] = h.hexdigest()
+          state = {
+              'preview': (root/'PREVIEW.txt').read_text(encoding='utf-8-sig').splitlines(),
+              'manifest': (root/'SHA256SUMS.txt').read_text(encoding='ascii').splitlines(),
+              'admin': load(root/'MSI-AUDIT.json'),
+              'audit': load('audit/msi-readonly.json'),
+              'inventory': load('inventory/dependency-inventory.json'),
+          }
+          def validate(s):
+              p, m, a, r, i = (s[k] for k in ('preview','manifest','admin','audit','inventory'))
+              require(f'Source commit: {SHA}' in p and f'Workflow run: {RUN}' in p, 'Preview provenance')
+              require('REMOTE PREVIEW - NOT A PRODUCTION RELEASE' in p, 'Preview classification')
+              require('Both Windows CI lanes passed on this commit. Not approved for production or installation on real machines.' in p, 'Full gate missing')
+              require(not any(x.startswith('STAGING ONLY') for x in p), 'Staging package')
+              require(len(m)==2 and set(m)=={f'{v}  {k}' for k,v in hashes.items()}, 'Package checksum mismatch')
+              require(r['source_run']==RUN and r['source_commit']==SHA and i['source_commit']==SHA, 'Report provenance mismatch')
+              require(r['full_ci_gate']=='PASS (same-run provenance verified)', 'Read-only gate proof missing')
+              require(a['admin_extract']=='PASS', 'Extraction proof missing')
+              require(a['product']==r['properties']['ProductName']=='Remote', 'Product mismatch')
+              require(a['version']==r['properties']['ProductVersion'], 'Version mismatch')
+              require(uuid.UUID(a['upgrade_code'].strip('{}')) == uuid.UUID(r['properties']['UpgradeCode'].strip('{}')) == uuid.uuid5(uuid.NAMESPACE_OID,'Remote.exe'), 'Upgrade identity mismatch')
+              require(re.fullmatch('[a-fA-F0-9]{64}',a['payload_sha256']) is not None, 'Invalid extracted payload digest')
+              require(all(a[k]=='NOT RUN' for k in ('live_install','service_start','reboot','uninstall')), 'Unsupported live-test claim')
+              require(r['execution']=='NOT RUN' and r['live_install']=='NOT RUN', 'Unsupported read-only execution claim')
+              require(set(r['signature_status']) == set(hashes), 'Signature report file mismatch')
+              require(bool(i['actions']) and all(x['classification'] in ('local workflow','commit reference') for x in i['actions']), 'Action pin inventory mismatch')
+          validate(state)
+          cases = [
+              ('stale source', lambda s: s['audit'].update(source_commit='0'*40)),
+              ('changed digest', lambda s: s['manifest'].__setitem__(0,'0'*64+'  wrong.exe')),
+              ('staging package', lambda s: s['preview'].append('STAGING ONLY - rejected')),
+              ('wrong upgrade identity', lambda s: s['audit']['properties'].update(UpgradeCode=str(uuid.UUID(int=0)))),
+              ('false install claim', lambda s: s['admin'].update(live_install='PASS')),
+              ('mutable action', lambda s: s['inventory']['actions'].append({'classification':'review mutable action reference'})),
+          ]
+          for name, mutate in cases:
+              altered = copy.deepcopy(state)
+              mutate(altered)
+              try:
+                  validate(altered)
+              except ValueError:
+                  print('Rejected:',name)
+              else:
+                  raise RuntimeError('Negative case unexpectedly passed: '+name)
+          report = {
+              'candidate_run': RUN, 'candidate_commit': SHA, 'audit_run': 46326006195,
+              'package_sha256': hashes, 'signature_status': state['audit']['signature_status'],
+              'admin_extraction_report': 'PASS (correlated evidence, not re-executed)',
+              'negative_cases_passed': [name for name,_ in cases],
+              'live_install': 'NOT RUN', 'real_session': 'NOT RUN', 'production_approval': False,
+              'verdict': 'CI EVIDENCE CONSISTENT ONLY'
+          }
+          Path('candidate-evidence.json').write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps(report,indent=2))
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: remote-candidate-evidence
+          path: candidate-evidence.json
+          if-no-files-found: error
