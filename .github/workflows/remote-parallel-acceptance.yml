@@ -1,0 +1,135 @@
+name: Remote - parallel acceptance checks M8-M13
+on:
+  workflow_dispatch:
+  push:
+    branches: [remote/windows-v1]
+    paths:
+      - '.github/workflows/remote-parallel-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  m8-package-verification:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: remote-windows-x64-private-candidate-unsigned
+          run-id: 46274674906
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Independently verify candidate provenance and package hashes
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, re
+          root = Path('candidate')
+          provenance = (root / 'PREVIEW.txt').read_text(encoding='utf-8-sig')
+          assert 'Source commit: f34ac66b6b5ee9c19835cf8dff05580c85074d60' in provenance
+          assert 'Workflow run: 46274674906' in provenance
+          assert 'NOT A PRODUCTION RELEASE' in provenance
+          packages = {p.name: p for p in root.iterdir() if p.is_file() and p.suffix.lower() in ('.msi', '.exe')}
+          assert sorted(p.suffix.lower() for p in packages.values()) == ['.exe', '.msi']
+          seen = set()
+          for line in (root / 'SHA256SUMS.txt').read_text(encoding='ascii').splitlines():
+              m = re.fullmatch(r'([0-9a-f]{64})  ([^/\\]+)', line)
+              assert m, 'Malformed checksum record'
+              digest, name = m.groups()
+              assert name in packages and name not in seen
+              assert hashlib.sha256(packages[name].read_bytes()).hexdigest() == digest
+              seen.add(name)
+          assert seen == packages.keys()
+          print('PASS: independent package integrity and source provenance; no binary executed.')
+          PY
+  m9-diagnostic-recipe:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Verify clean Windows readiness and startup classification
+        shell: pwsh
+        run: |
+          ./qa/remote/Test-RemoteStartupState.ps1
+          $report = Join-Path $env:RUNNER_TEMP 'remote-readiness.json'
+          ./qa/remote/Test-RemoteReadiness.ps1 -ReportPath $report
+          $r = Get-Content -Raw $report | ConvertFrom-Json
+          if ($r.remote_service_present -or $r.remote_executable_present -or $r.network_checks -ne 'NOT REQUESTED' -or $r.remote_startup_assessment -ne 'NOT INSTALLED') { throw 'Unexpected clean runner state' }
+          Write-Output 'PASS: read-only diagnostic; no installation or reboot.'
+  m10-network-lab:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Verify endpoint restrictions and existing isolated protocol tests
+        shell: bash
+        run: |
+          rustc --edition 2021 --test src/remote_endpoint.rs -o "$RUNNER_TEMP/endpoint"
+          "$RUNNER_TEMP/endpoint"
+          sudo unshare --net bash -euc '
+            ip link set lo up
+            exec runuser -u "$1" -- python3 -m unittest discover -s "$2/deploy/remote-oci" -p test_lab_gateway.py -v
+          ' _ "$(id -un)" "$GITHUB_WORKSPACE"
+  m11-security-review:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Run existing ACL, DPAPI and certificate storage tests
+        shell: pwsh
+        run: cargo test --manifest-path qa/remote/windows-fast/Cargo.toml
+      - name: Run existing synthetic certificate lifecycle test
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture_dir=$(mktemp -d)
+          trap 'rm -rf "$fixture_dir"' EXIT
+          export REMOTE_TLS_FIXTURES="$(cygpath -w "$fixture_dir")"
+          python3 deploy/remote-oci/make_framed_test_fixtures.py "$REMOTE_TLS_FIXTURES"
+          cargo test --manifest-path qa/remote/windows-fast/Cargo.toml valid_candidate_registry_lifecycle -- --ignored --nocapture
+  m12-interface-check:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+          cache: true
+      - name: Test existing standalone setup widgets
+        shell: bash
+        run: |
+          python3 qa/remote/fast_flutter.py "$RUNNER_TEMP/remote-fast-flutter"
+          cd "$RUNNER_TEMP/remote-fast-flutter"
+          flutter pub get
+          flutter test --no-pub
+  m13-infrastructure-check:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Verify archive staging and private configuration offline
+        shell: bash
+        run: |
+          python3 -m unittest discover -s deploy/remote-oci -p 'test_stage_server.py' -v
+          python3 -m unittest discover -s deploy/remote-server -p 'test_*.py' -v
+      - name: Validate compose without starting a service
+        working-directory: deploy/remote-server
+        env:
+          REMOTE_BIND_IP: 100.64.10.20
+          REMOTE_SERVER_IMAGE: rustdesk/rustdesk-server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        run: docker compose config --quiet
