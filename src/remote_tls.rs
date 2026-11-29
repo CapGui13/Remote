@@ -82,6 +82,8 @@ mod tests {
 
 #[cfg(windows)]
 mod adapter;
+#[cfg(all(windows, test))]
+pub(crate) use adapter::framed_lab;
 
 #[cfg(windows)]
 mod identity;

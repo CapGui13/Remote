@@ -5896,6 +5896,56 @@ mod kx_tests {
         }
     }
 
+    fn stub_id_pk(pk: &[u8], kx_version: u32) -> Vec<u8> {
+        IdPk {
+            id: PEER_ID.to_owned(),
+            pk: pk.to_vec().into(),
+            kx_version,
+            ..Default::default()
+        }
+        .write_to_bytes()
+        .unwrap()
+    }
+
+    // The identical synthetic peer handshake is used for plain loopback
+    // and TLS loopback. No desktop session or application permissions.
+    async fn controlled_exchange(
+        mut s: FramedStream,
+        advertised: u32,
+        run: Option<u32>,
+        sign_sk: sign::SecretKey,
+    ) -> Seen {
+        let (our_pk_b, our_sk_b) = box_::gen_keypair();
+        let mut msg = Message::new();
+        msg.set_signed_id(SignedId {
+            id: sign::sign(&stub_id_pk(&our_pk_b.0, advertised), &sign_sk).into(),
+            ..Default::default()
+        });
+        s.send(&msg).await.unwrap();
+        let bytes = s.next().await.unwrap().unwrap();
+        let Some(message::Union::PublicKey(pk)) =
+            Message::parse_from_bytes(&bytes).unwrap().union
+        else {
+            panic!("expected the controller's public key");
+        };
+        let key =
+            Encrypt::decode(&pk.symmetric_value, &pk.asymmetric_value, &our_sk_b).unwrap();
+        let t = KxTranscript {
+            initiator_pk: &pk.asymmetric_value,
+            responder_pk: &our_pk_b.0,
+            advertised,
+            picked: run.unwrap_or(pk.kx_version),
+        };
+        if t.picked == 0 {
+            s.set_key(key);
+        } else {
+            s.set_key_split(key, false, &t).unwrap();
+        }
+        s.send(&test_delay(2)).await.unwrap();
+        let decrypted = matches!(s.next().await, Some(Ok(b)) if delay_in(&b) == Some(1));
+        Seen { picked: pk.kx_version, decrypted }
+    }
+
     /// A stand-in controlled peer on loopback. It advertises `advertised` in its signed identity
     /// and runs the key under `run`, or under the version the controller picked when `run` is
     /// `None`, then sends one message and reads one. Returns the host, its identity as the
@@ -5906,17 +5956,7 @@ mod kx_tests {
         rs_sk: sign::SecretKey,
     ) -> (String, Vec<u8>, oneshot::Receiver<Seen>) {
         let (sign_pk, sign_sk) = sign::gen_keypair();
-        let id_pk = |pk: &[u8], kx_version| {
-            IdPk {
-                id: PEER_ID.to_owned(),
-                pk: pk.to_vec().into(),
-                kx_version,
-                ..Default::default()
-            }
-            .write_to_bytes()
-            .unwrap()
-        };
-        let signed_id_pk = sign::sign(&id_pk(&sign_pk.0, 0), &rs_sk);
+        let signed_id_pk = sign::sign(&stub_id_pk(&sign_pk.0, 0), &rs_sk);
         let listener = hbb_common::tcp::new_listener("127.0.0.1:0", false)
             .await
             .unwrap();
@@ -5924,40 +5964,9 @@ mod kx_tests {
         let (tx, rx) = oneshot::channel();
         tokio::spawn(async move {
             let (stream, addr) = listener.accept().await.unwrap();
-            let mut s = FramedStream::from(stream, addr);
-            let (our_pk_b, our_sk_b) = box_::gen_keypair();
-            let mut msg = Message::new();
-            msg.set_signed_id(SignedId {
-                id: sign::sign(&id_pk(&our_pk_b.0, advertised), &sign_sk).into(),
-                ..Default::default()
-            });
-            s.send(&msg).await.unwrap();
-            let bytes = s.next().await.unwrap().unwrap();
-            let Some(message::Union::PublicKey(pk)) =
-                Message::parse_from_bytes(&bytes).unwrap().union
-            else {
-                panic!("expected the controller's public key");
-            };
-            let key =
-                Encrypt::decode(&pk.symmetric_value, &pk.asymmetric_value, &our_sk_b).unwrap();
-            let t = KxTranscript {
-                initiator_pk: &pk.asymmetric_value,
-                responder_pk: &our_pk_b.0,
-                advertised,
-                picked: run.unwrap_or(pk.kx_version),
-            };
-            if t.picked == 0 {
-                s.set_key(key);
-            } else {
-                s.set_key_split(key, false, &t).unwrap();
-            }
-            s.send(&test_delay(2)).await.unwrap();
-            let decrypted = matches!(s.next().await, Some(Ok(b)) if delay_in(&b) == Some(1));
-            tx.send(Seen {
-                picked: pk.kx_version,
-                decrypted,
-            })
-            .ok();
+            let seen = controlled_exchange(FramedStream::from(stream, addr),
+                advertised, run, sign_sk).await;
+            tx.send(seen).ok();
         });
         (host, signed_id_pk, rx)
     }
@@ -6006,6 +6015,83 @@ mod kx_tests {
         conn.send(&test_delay(1)).await.unwrap();
         assert!(matches!(conn.next().await, Some(Ok(b)) if delay_in(&b) == Some(2)));
         assert!(seen.await.unwrap().decrypted);
+    }
+
+    // Exercise the existing strict peer handshake through the real TLS
+    // adapter, with ephemeral certificates and inert TestDelay messages.
+    // The outer transport never substitutes for the engine's verification.
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "requires ephemeral test certificate fixtures"]
+    async fn test_remote_strict_peer_handshake_over_tls_lab() {
+        use hbb_common::tokio::{io::AsyncReadExt, net::TcpListener};
+        use tokio_rustls::{TlsAcceptor, rustls::{self,
+            pki_types::{CertificateDer, PrivateKeyDer}}};
+        use crate::remote_tls::{framed_lab, tls_config, Role};
+
+        let dir = std::path::PathBuf::from(std::env::var_os("REMOTE_TLS_FIXTURES")
+            .expect("missing test fixture directory"));
+        let read = |name| std::fs::read(dir.join(name)).unwrap();
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(CertificateDer::from(read("ca.der"))).unwrap();
+        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+            Arc::new(roots), provider.clone()).build().unwrap();
+        let server = Arc::new(rustls::ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS13]).unwrap()
+            .with_client_cert_verifier(verifier)
+            .with_single_cert(vec![CertificateDer::from(read("server.der"))],
+                PrivateKeyDer::try_from(read("server-key.der")).unwrap()).unwrap());
+        let cert = read("client.der");
+        let client = tls_config(read("ca.der"), cert.clone(), read("client-key.der")).unwrap();
+
+        // Each case uses a fresh TLS connection and synthetic rendezvous
+        // signing key. No credentials or real desktop messages are sent.
+        for verified in [true, false] {
+            let (rs_pk, rs_sk) = sign::gen_keypair();
+            let (sign_pk, sign_sk) = sign::gen_keypair();
+            let signed_id_pk = sign::sign(&stub_id_pk(&sign_pk.0, 0), &rs_sk);
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = server.clone();
+            let cert = cert.clone();
+            let accept = async move {
+                let (socket, peer) = listener.accept().await.unwrap();
+                let mut stream = TlsAcceptor::from(server).accept(socket).await.unwrap();
+                let mut role = [0];
+                stream.read_exact(&mut role).await.unwrap();
+                assert_eq!(role, [Role::Relay as u8]);
+                let peer_cert = stream.get_ref().1.peer_certificates().unwrap();
+                assert_eq!(peer_cert[0].as_ref(), cert.as_slice());
+                let framed = FramedStream::from(stream, peer);
+                assert!(!framed.is_secured());
+                if verified {
+                    let seen = controlled_exchange(framed, KX_VERSION_LATEST,
+                        None, sign_sk).await;
+                    assert_eq!(seen.picked, KX_VERSION_LATEST);
+                    assert!(seen.decrypted);
+                }
+            };
+            let connect = async {
+                let mut conn: Stream = framed_lab(addr, "remote.test", client.clone(),
+                    Role::Relay).await.unwrap();
+                assert!(!conn.is_secured());
+                let expected_peer = if verified { PEER_ID } else { "different-peer" };
+                let result = Client::secure_connection_with_policy(expected_peer,
+                    signed_id_pk, &crate::encode64(rs_pk.0), &mut conn, true).await;
+                if verified {
+                    assert!(result.unwrap().is_some() && conn.is_secured());
+                    conn.send(&test_delay(1)).await.unwrap();
+                    assert!(matches!(conn.next().await, Some(Ok(b)) if delay_in(&b) == Some(2)));
+                } else {
+                    assert!(result.is_err());
+                    assert!(!conn.is_secured());
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(15), async {
+                tokio::join!(accept, connect);
+            }).await.unwrap();
+        }
     }
 
     #[tokio::test]
