@@ -1,0 +1,132 @@
+name: Remote - independent package and supply-chain audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [remote/windows-v1]
+    paths:
+      - '.github/workflows/remote-package-audit.yml'
+permissions:
+  contents: read
+jobs:
+  m8-msi-readonly:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: remote-windows-x64-private-candidate-unsigned
+          run-id: 46274674906
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Inspect exact candidate without running its executable or MSI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = @(Get-ChildItem candidate -File -Filter *.msi)
+          $exe = @(Get-ChildItem candidate -File -Filter *.exe)
+          if ($msi.Count -ne 1 -or $exe.Count -ne 1) { throw 'Expected one MSI and one EXE' }
+          $manifest = Get-Content candidate/SHA256SUMS.txt
+          foreach ($file in @($msi[0], $exe[0])) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if (@($manifest | Where-Object { $_ -ceq "$hash  $($file.Name)" }).Count -ne 1) { throw 'Hash mismatch' }
+          }
+          function Call-Com($obj, [string]$name, [object[]]$argsList = @()) {
+            $obj.GetType().InvokeMember($name, 'InvokeMethod', $null, $obj, $argsList)
+          }
+          $wi = New-Object -ComObject WindowsInstaller.Installer
+          $db = Call-Com $wi OpenDatabase @($msi[0].FullName, 0)
+          function Read-Rows([string]$sql, [int]$columns) {
+            $view = Call-Com $db OpenView @($sql)
+            try {
+              $null = Call-Com $view Execute @($null)
+              while ($null -ne ($row = Call-Com $view Fetch)) {
+                $values = @()
+                for ($i = 1; $i -le $columns; $i++) {
+                  $values += [string]$row.GetType().InvokeMember('StringData','GetProperty',$null,$row,@($i))
+                }
+                [pscustomobject]@{ values = $values }
+              }
+            } finally { $null = Call-Com $view Close }
+          }
+          $properties = @{}
+          foreach ($row in @(Read-Rows 'SELECT `Property`, `Value` FROM `Property`' 2)) {
+            if ($row.values[0] -in 'ProductName','ProductVersion','ProductCode','UpgradeCode','Manufacturer') {
+              $properties[$row.values[0]] = $row.values[1]
+            }
+          }
+          if ($properties.ProductName -ne 'Remote') { throw 'Unexpected product name' }
+          foreach ($key in 'ProductCode','UpgradeCode') {
+            if ([guid]::Parse($properties[$key]) -eq [guid]::Empty) { throw "Invalid $key" }
+          }
+          if ([guid]::Parse($properties.ProductCode) -eq [guid]::Parse($properties.UpgradeCode)) { throw 'Product and upgrade identifiers collide' }
+          $files = @(Read-Rows 'SELECT `File`, `FileName` FROM `File`' 2)
+          if (@($files | Where-Object { ($_.values[1] -split '\|')[-1] -eq 'Remote.exe' }).Count -ne 1) { throw 'Expected one Remote.exe row' }
+          $tables = @(Read-Rows 'SELECT `Name` FROM `_Tables`' 1 | ForEach-Object { $_.values[0] })
+          $actions = @(Read-Rows 'SELECT `Action` FROM `CustomAction`' 1 | ForEach-Object { $_.values[0] })
+          $signature = @{}
+          foreach ($file in @($msi[0], $exe[0])) {
+            $signature[$file.Name] = [string](Get-AuthenticodeSignature -LiteralPath $file.FullName).Status
+          }
+          [ordered]@{
+            source_run = 46274674906
+            properties = $properties
+            payload_file_count = $files.Count
+            custom_action_names = $actions
+            table_names = $tables
+            signature_status = $signature
+            execution = 'NOT RUN'
+            live_install = 'NOT RUN'
+            verdict = 'READ-ONLY METADATA CHECK PASS; NOT A RELEASE APPROVAL'
+          } | ConvertTo-Json -Depth 6 | Set-Content msi-readonly.json -Encoding utf8
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: remote-msi-readonly-audit
+          path: msi-readonly.json
+          if-no-files-found: error
+  m11-dependency-inventory:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Inventory build action pins and external download references
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, re, subprocess
+          from pathlib import Path
+          p = Path('.github/workflows/remote-windows.yml')
+          action_re = re.compile(r'^\s*(?:-\s*)?uses:\s*([^\s#]+)', re.M)
+          url_re = re.compile(r'https://[^\s"\x27<>]+')
+          text = p.read_text()
+          actions = []
+          for m in action_re.finditer(text):
+              value = m.group(1)
+              if value.startswith('./'):
+                  kind = 'local workflow'
+              else:
+                  kind = 'commit reference' if re.fullmatch(r'[0-9a-f]{40}', value.rsplit('@',1)[-1]) else 'review mutable action reference'
+              actions.append({'reference':value,'classification':kind})
+          assert actions, 'No action references found'
+          downloads = []
+          for n,line in enumerate(text.splitlines(),1):
+              if not re.search(r'Invoke-WebRequest|\bcurl\b|\bwget\b',line):
+                  continue
+              for url in url_re.findall(line):
+                  downloads.append({'line':n,'url':url,'review':'mutable release' if '/download/main/' in url or '/latest/' in url else 'verify independent expected digest'})
+          assert downloads, 'No external downloads found'
+          links = subprocess.check_output(['git','ls-tree','-r','HEAD'],text=True)
+          submodules = [line for line in links.splitlines() if line.startswith('160000 ')]
+          report = {'source':str(p),'actions':actions,'external_downloads':downloads,'submodule_gitlinks':submodules,'scope':'static inventory only; no external binary fetched, no trust or release approval'}
+          Path('dependency-inventory.json').write_text(json.dumps(report,indent=2)+'\n')
+          print(json.dumps(report,indent=2))
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: remote-build-dependency-inventory
+          path: dependency-inventory.json
+          if-no-files-found: error
