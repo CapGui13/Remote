@@ -250,6 +250,8 @@ jobs:
           flutter doctor -v
           flutter precache --windows
           Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          # Candidate-only observed digest from run 46287572925; publisher authenticity remains unverified.
+          if ((Get-FileHash -LiteralPath 'windows-x64-release.zip' -Algorithm SHA256).Hash -ne 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw 'External archive differs from reviewed candidate digest: windows-x64-release.zip' }
           Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
           mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
 
@@ -338,6 +340,8 @@ jobs:
 
           # Download usbmmidd_v2.zip and extract it to ./rustdesk
           Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+          # Candidate-only observed digest from run 46287572925; publisher authenticity remains unverified.
+          if ((Get-FileHash -LiteralPath 'usbmmidd_v2.zip' -Algorithm SHA256).Hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { throw 'External archive differs from reviewed candidate digest: usbmmidd_v2.zip' }
           Expand-Archive usbmmidd_v2.zip -DestinationPath .
           Remove-Item -Path usbmmidd_v2\Win32 -Recurse
           Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
@@ -469,6 +473,7 @@ jobs:
             'Primary native and MSI identity now targets Remote; shared components remain under audit.'
             'Do not install on a machine with RustDesk installed: cohabitation not yet validated.'
             'Unsigned packages; use isolated authorized test machines only.'
+            'Engine and display-driver archive digests are observed candidate pins, not independently authenticated publisher signatures.'
             'Private ID-server policy is implemented; actual network and unattended-access tests remain unvalidated.'
             'MSI administrative extraction is tested; service installation and reboot require a dedicated VM.'
             "Source commit: $env:GITHUB_SHA"
