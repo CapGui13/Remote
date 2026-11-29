@@ -39,5 +39,7 @@ Reprendre les commits et résultats CI à chaque passage. Regrouper les lots coh
 
 - Passe regroupée suivante : W1 46266455359 et W3 46266455443 réussis. M1/M4/M7 : le registre de laboratoire refuse les modifications si son instantané a changé, si le répertoire n'est plus privé ou si le fichier possède plusieurs liens ; tests de non-régression de la révocation. Limite : un seul écrivain, pas de garantie transactionnelle en concurrence. M5 : étape explicite de retrait d'accès dans le guide utilisateur (FR/EN), renvoi vers les paramètres existants, sans prétendre activer la révocation Internet. M2/M3/M6 : validation intégrale reste requise ; pas de session réelle ni d'installation réelle. Aucun déploiement, aucune fusion. Cette passe est un lot partiel, pas une livraison de sept missions achevées.
 
+- W2 46266941959 et W3 46266941940 réussis pour le lot cb0d007. Le dernier W1 (46266455359) couvre les mêmes sources Windows, non modifiées depuis. Jalon W4 unique demandé, avec exécution explicite du test valid_candidate_registry_lifecycle en plus du test FramedStream, des autres tests et du packaging. La compilation complète sur ce jalon reste à constater. Elle ne validera pas l'enrôlement/service/transport de production, le serveur Oracle ou les essais physiques.
+
 ## Rapport final
 Pour M1–M7 distinguer CODE / TESTS PASSÉS / RESTE À VALIDER / BLOQUÉ, donner liens des runs, SHA, artefact s'il existe. Les tests réels M8–M12 ne sont pas déclarés faits. Finir par M1–M7 DÉFINITIVEMENT VALIDÉES : OUI/NON.

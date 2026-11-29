@@ -391,6 +391,7 @@ jobs:
             export REMOTE_TLS_FIXTURES="$(cygpath -w "$fixture_dir")"
             python3 deploy/remote-oci/make_framed_test_fixtures.py "$REMOTE_TLS_FIXTURES"
             cargo test --locked --release --lib --features "$FEATURES" framed_tls_preserves_engine_security_boundary -- --ignored --nocapture
+            cargo test --locked --release --lib --features "$FEATURES" valid_candidate_registry_lifecycle -- --ignored --nocapture
           )
           # Its Windows tests run nowhere else.
           cargo test --locked --release -p clipboard

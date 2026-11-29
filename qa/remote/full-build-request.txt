@@ -1,1 +1,2 @@
 Initial checkpoint: CI reorganization, 2026-11-29.
+Grouped checkpoint: device fingerprint, certificate storage lifecycle, lab revocation, withdrawal guide; 2026-11-29.
