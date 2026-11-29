@@ -11,9 +11,26 @@ on:
       - 'deploy/remote-oci/**'
       - 'src/remote_tls.rs'
       - 'src/remote_tls/**'
+      - 'deploy/remote-server/**'
+      - 'res/msi/preprocess.py'
 permissions:
   contents: read
 jobs:
+  private-relay-policy:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test private server configuration and installer identity
+        run: python3 -m unittest discover -s deploy/remote-server -p 'test_*.py' -v
+      - name: Validate compose without deploying
+        working-directory: deploy/remote-server
+        env:
+          REMOTE_BIND_IP: 100.64.10.20
+          REMOTE_SERVER_IMAGE: rustdesk/rustdesk-server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        run: docker compose config --quiet
   pinned-server-policy:
     runs-on: ubuntu-22.04
     timeout-minutes: 5

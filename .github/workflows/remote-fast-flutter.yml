@@ -1,0 +1,40 @@
+name: Remote W2 - fast Flutter UI tests
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - remote/windows-v1
+    paths:
+      - '.github/workflows/remote-fast-flutter.yml'
+      - 'qa/remote/fast_flutter.py'
+      - 'flutter/**'
+      - 'src/lang/**'
+permissions:
+  contents: read
+concurrency:
+  group: remote-fast-flutter-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  standalone-widgets:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Install matching Flutter SDK
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+          cache: true
+      - name: Run exact independent widget tests without native engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 qa/remote/fast_flutter.py "$RUNNER_TEMP/remote-fast-flutter"
+          cd "$RUNNER_TEMP/remote-fast-flutter"
+          flutter pub get
+          flutter test --no-pub
+      - name: State the scope of this fast check
+        run: echo "Brand, setup/favorites, retry and ID formatter only. Full app and approval-menu tests remain in W4."

@@ -1,0 +1,12 @@
+[package]
+name = "remote-windows-fast"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+zeroize = "=1.8.1"
+winreg = "=0.11.0"
+winapi = { version = "=0.3.9", features = ["aclapi", "accctrl", "sddl", "securitybaseapi", "dpapi", "wincrypt", "winbase", "handleapi", "processthreadsapi", "winnt"] }

@@ -5,10 +5,14 @@ on:
     branches:
       - remote/windows-v1
     paths:
+      # Full integration checkpoints, not every source edit.
       - '.github/workflows/remote-windows.yml'
-      - 'deploy/remote-server/**'
-      - 'src/**'
-      - 'flutter/**'
+      - 'qa/remote/full-build-request.txt'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'vcpkg.json'
+      - 'res/vcpkg/**'
+      - 'res/vcpkg-triplets/**'
       - 'res/msi/**'
       - 'scripts/remote/**'
 
@@ -279,9 +283,23 @@ jobs:
           vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
           doNotCache: false
 
+      - name: Create local vcpkg binary archive directory
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'remote-vcpkg-archives') | Out-Null
+
+      - name: Restore vcpkg binary archives
+        id: remote-vcpkg-cache
+        continue-on-error: true
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/remote-vcpkg-archives
+          key: remote-vcpkg-v1-${{ runner.os }}-${{ matrix.job.vcpkg-triplet }}-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
+        # vcpkg independently checks package ABI before restoring each archive.
+
       - name: Install vcpkg dependencies
         env:
           VCPKG_DEFAULT_HOST_TRIPLET: ${{ matrix.job.vcpkg-triplet }}
+          VCPKG_BINARY_SOURCES: 'clear;files,${{ runner.temp }}\remote-vcpkg-archives,readwrite'
         run: |
           if ! $VCPKG_ROOT/vcpkg \
             install \
@@ -298,6 +316,16 @@ jobs:
           fi
           head -n 100 "${VCPKG_ROOT}/buildtrees/ffmpeg/build-${{ matrix.job.vcpkg-triplet }}-rel-out.log" || true
         shell: bash
+
+      # Save the successful dependency build even if the later Rust/Flutter
+      # tests or packaging fail. A cache outage is never a skipped test.
+      - name: Save vcpkg binary archives
+        if: steps.remote-vcpkg-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/remote-vcpkg-archives
+          key: remote-vcpkg-v1-${{ runner.os }}-${{ matrix.job.vcpkg-triplet }}-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('vcpkg.json', 'res/vcpkg/**', 'res/vcpkg-triplets/**') }}
 
       - name: Build rustdesk
         run: |

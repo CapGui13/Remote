@@ -1,0 +1,40 @@
+name: Remote W1 - fast Windows security tests
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - remote/windows-v1
+    paths:
+      - '.github/workflows/remote-fast-windows.yml'
+      - 'qa/remote/windows-fast/**'
+      - 'src/remote_tls/**'
+      - 'src/remote_endpoint.rs'
+      - 'src/platform/windows.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+permissions:
+  contents: read
+concurrency:
+  group: remote-fast-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  security-primitives:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Compile and run production ACL and DPAPI source tests
+        shell: pwsh
+        run: cargo test --manifest-path qa/remote/windows-fast/Cargo.toml
+      - name: Compile and test exact endpoint policy
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'remote-endpoint-tests.exe'
+          rustc --edition 2021 --test src/remote_endpoint.rs -o $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: State the scope of this fast check
+        run: echo "Isolated primitives only. Full engine, credential store, MSI and LocalSystem integration require separate validation."

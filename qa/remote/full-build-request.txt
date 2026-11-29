@@ -1,0 +1,1 @@
+Initial checkpoint: CI reorganization, 2026-11-29.

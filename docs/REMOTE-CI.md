@@ -1,0 +1,24 @@
+# Remote — circuits CI rapides et intégration complète
+
+## Quatre circuits indépendants
+
+| Circuit | Déclenchement | Couverture |
+|---|---|---|
+| W1 Windows rapide | modifications ACL/DPAPI/endpoint, manifests, harness | compilation et tests des fichiers ACL et identité DPAPI réels sur Windows ; le harness interroge le SID du processus via WinAPI, sans service ni moteur |
+| W2 Flutter rapide | modifications Flutter/traductions/harness | quatre suites de tests réelles (marque, configuration/favoris, reconnexion, formatage ID) dans un paquet temporaire sans bridge natif |
+| W3 Fonctionnel | modifications réseau/serveur/transport/QA | TLS, politiques, serveur isolé, diagnostics Windows, staging Oracle, compose privé |
+| W4 Windows complet | modification du workflow, manifests/overlays C++, MSI ou scripts de packaging, ou demande de jalon | intégration Rust/Flutter, bridge, tests complets existants, FramedStream, EXE/MSI et audit |
+
+Les circuits sont des workflows indépendants : GitHub les exécute en parallèle dans la limite de ses runners. W4 ne se relance plus pour chaque fichier src/ ou flutter/. Aucun test complet n'est supprimé de W4. Un succès W1/W2/W3 n'est pas une validation complète du binaire.
+
+## Demander un jalon W4
+
+Sur la branche remote/windows-v1, ajouter un nouveau texte daté dans qa/remote/full-build-request.txt et pousser le commit. Le changement de ce fichier déclenche W4 sur le SHA exact du commit, même si le workflow n'existe pas sur la branche par défaut. Le déclenchement manuel workflow_dispatch reste disponible lorsque GitHub le permet. Avant tout artefact destiné aux essais, vérifier que les validations correspondent au SHA source ou à un commit de jalon contenant exactement les mêmes sources. Aucun déploiement ni publication automatique.
+
+## Cache C++
+
+Le cache fichier vcpkg stocke les archives de paquets compilés dans un répertoire temporaire, restaure une clé spécifique au manifeste, aux overlays, au triplet et à la version vcpkg, puis sauvegarde dès la réussite de la construction des dépendances, avant les tests/packaging. vcpkg contrôle l'ABI des paquets. Si le service de cache échoue, les dépendances sont reconstruites ; les tests ne sont pas ignorés. Une première exécution sans cache ne démontre aucun gain. Les résultats doivent être mesurés sur au moins deux exécutions comparables.
+
+## Limites
+
+W1 ne teste pas le stockage complet, les ACL du chemin de production, le vrai appel platform de RustDesk, ni LocalSystem après redémarrage. W2 ne compile pas la page complète ni le menu d'approbation, qui restent testés dans W4. W3 ne teste pas une session de contrôle à distance réelle. Aucune régression ne doit être masquée pour gagner du temps.

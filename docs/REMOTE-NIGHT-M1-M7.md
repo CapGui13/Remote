@@ -31,5 +31,7 @@ Reprendre les commits et résultats CI à chaque passage. Regrouper les lots coh
 
 - Correctif de compilation : CI fonctionnelle 46252021965 réussie (5/5), CI Windows 46252021967 échouée au test Rust E0432 (import SDDL). Le module `sddl` de winapi 0.3.9 est sous `shared`, et non `um` ; signature de ConvertStringSecurityDescriptorToSecurityDescriptorW vérifiée dans le code source de cette version. Correctif limité à l'import du test, aucun test supprimé ni assoupli. Nouvelle CI Windows à constater.
 
+- CI 46255260456 et 46255260460 réussies après correction SDDL. Réorganisation CI à la demande : W1 tests Windows isolés, W2 tests Flutter indépendants, W3 politique serveur et réseau, W4 compilation complète aux jalons. Les tests complets et les artefacts W4 restent inchangés en couverture ; aucun changement du fonctionnement de Remote. Cache archives vcpkg sauvegardé avant les opérations de packaging et tests. Voir docs/REMOTE-CI.md. Gains à mesurer, pas de validation de la nouvelle organisation avant ses premiers runs.
+
 ## Rapport final
 Pour M1–M7 distinguer CODE / TESTS PASSÉS / RESTE À VALIDER / BLOQUÉ, donner liens des runs, SHA, artefact s'il existe. Les tests réels M8–M12 ne sont pas déclarés faits. Finir par M1–M7 DÉFINITIVEMENT VALIDÉES : OUI/NON.
