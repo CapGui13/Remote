@@ -47,5 +47,21 @@ Reprendre les commits et résultats CI à chaque passage. Regrouper les lots coh
 
 - W1 46271247020 et W3 46271246869 réussis ; W4 46271246857 échoué à la compilation du nouveau test Rust (E0308, FramedStream au lieu de Stream). Le compilateur recommande Stream::Tcp, confirmé par l'enum du sous-module hbb_common épinglé à 450cc1d7. Correctif limité à l'enveloppe du flux dans le test ; aucune modification des garanties de sécurité, ni suppression de test. Le nouveau jalon W4 doit confirmer le résultat.
 
+- Jalon f34ac66 : W3 46274674926 et W4 46274674906 réussis (10/10). Le journal Windows confirme 289 tests de bibliothèque réussis, trois tests avec certificats éphémères exécutés séparément et réussis (adaptateur FramedStream, handshake strict du pair et cycle de vie du registre candidat), puis deux autres tests réussis : 294 tests au total, aucun échec. Contrôle MSI et empreintes des paquets réussis ; artefact non signé 15316604669. Cette preuve ne valide pas une session de bureau réelle ni un déploiement. Aucun test physique constaté.
+
+## Bilan de revue du jalon f34ac66
+
+| Mission | Preuve disponible | Limite de validation |
+|---|---|---|
+| M1 | Registre et identités fictives, refus des doublons | Enrôlement réel non validé |
+| M2 | Tests DPAPI, ACL et registre temporaire | LocalSystem et redémarrage non testés sur VM dédiée |
+| M3 | FramedStream et handshake strict en laboratoire | Interopérabilité serveur et session réelle non démontrées |
+| M4 | Expiration, renouvellement et révocation en laboratoire | Cycle complet de production non validé |
+| M5 | Tests Flutter et guide utilisateur | Recette utilisateur réelle non effectuée |
+| M6 | Packaging MSI contrôlé | Installation et retrait sur VM non effectués |
+| M7 | Politique serveur et tests réseau isolés | Aucun serveur déployé ; audit de production non achevé |
+
+Prochaine recette : VM Windows autorisées et isolées, preuves A1–A12 dans REMOTE-WINDOWS-RECIPE.md, contrôles d'authentification, de révocation et de désinstallation. Aucune exposition publique, fusion ou release. M1–M7 DÉFINITIVEMENT VALIDÉES : NON.
+
 ## Rapport final
 Pour M1–M7 distinguer CODE / TESTS PASSÉS / RESTE À VALIDER / BLOQUÉ, donner liens des runs, SHA, artefact s'il existe. Les tests réels M8–M12 ne sont pas déclarés faits. Finir par M1–M7 DÉFINITIVEMENT VALIDÉES : OUI/NON.
