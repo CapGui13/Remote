@@ -18,7 +18,7 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: remote-windows-x64-private-candidate-unsigned
-          run-id: 46274674906
+          run-id: 46322871608
           github-token: ${{ github.token }}
           path: candidate
       - name: Inspect exact candidate without running its executable or MSI
@@ -28,7 +28,12 @@ jobs:
           $msi = @(Get-ChildItem candidate -File -Filter *.msi)
           $exe = @(Get-ChildItem candidate -File -Filter *.exe)
           if ($msi.Count -ne 1 -or $exe.Count -ne 1) { throw 'Expected one MSI and one EXE' }
-          $manifest = Get-Content candidate/SHA256SUMS.txt
+          $preview = @(Get-Content candidate/PREVIEW.txt)
+          if ($preview -cnotcontains 'Source commit: 848f30d75bc3c8f3ee2d044255fed55d7a61b53e' -or $preview -cnotcontains 'Workflow run: 46322871608') { throw 'Candidate provenance mismatch' }
+          if ($preview -cnotcontains 'Both Windows CI lanes passed on this commit. Not approved for production or installation on real machines.') { throw 'Full CI gate proof missing' }
+          if ($preview | Where-Object { $_ -like 'STAGING ONLY*' }) { throw 'Staging candidate rejected' }
+          $manifest = @(Get-Content candidate/SHA256SUMS.txt)
+          if ($manifest.Count -ne 2) { throw 'Unexpected checksum manifest length' }
           foreach ($file in @($msi[0], $exe[0])) {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             if (@($manifest | Where-Object { $_ -ceq "$hash  $($file.Name)" }).Count -ne 1) { throw 'Hash mismatch' }
@@ -71,7 +76,9 @@ jobs:
             $signature[$file.Name] = [string](Get-AuthenticodeSignature -LiteralPath $file.FullName).Status
           }
           [ordered]@{
-            source_run = 46274674906
+            source_run = 46322871608
+            source_commit = '848f30d75bc3c8f3ee2d044255fed55d7a61b53e'
+            full_ci_gate = 'PASS (same-run provenance verified)'
             properties = $properties
             payload_file_count = $files.Count
             custom_action_names = $actions
@@ -93,6 +100,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
+          ref: 848f30d75bc3c8f3ee2d044255fed55d7a61b53e
       - name: Inventory build action pins and external download references
         shell: bash
         run: |
@@ -112,6 +120,7 @@ jobs:
                   kind = 'commit reference' if re.fullmatch(r'[0-9a-f]{40}', value.rsplit('@',1)[-1]) else 'review mutable action reference'
               actions.append({'reference':value,'classification':kind})
           assert actions, 'No action references found'
+          assert all(a['classification'] in ('local workflow', 'commit reference') for a in actions), 'Unpinned external workflow action'
           downloads = []
           for n,line in enumerate(text.splitlines(),1):
               if not re.search(r'Invoke-WebRequest|\bcurl\b|\bwget\b',line):
@@ -121,7 +130,7 @@ jobs:
           assert downloads, 'No external downloads found'
           links = subprocess.check_output(['git','ls-tree','-r','HEAD'],text=True)
           submodules = [line for line in links.splitlines() if line.startswith('160000 ')]
-          report = {'source':str(p),'actions':actions,'external_downloads':downloads,'submodule_gitlinks':submodules,'scope':'static inventory only; no external binary fetched, no trust or release approval'}
+          report = {'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'source':str(p),'actions':actions,'external_downloads':downloads,'submodule_gitlinks':submodules,'scope':'static inventory only; no external binary fetched, no trust or release approval'}
           Path('dependency-inventory.json').write_text(json.dumps(report,indent=2)+'\n')
           print(json.dumps(report,indent=2))
           PY
