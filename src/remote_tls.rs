@@ -127,3 +127,6 @@ mod identity;
 
 #[cfg(windows)]
 mod store;
+
+#[cfg(windows)]
+mod acl;

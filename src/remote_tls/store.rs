@@ -1,9 +1,10 @@
 //! Credential-record codec and DPAPI-backed registry persistence candidate.
 //! Caller supplies an explicitly opened storage key. No default path, no
-//! installation or service-side activation. Service use requires ACL review.
+//! installation or service-side activation. Service candidates require a strict ACL.
 use super::identity::{protect_bundle, unprotect_bundle, IdentityScope};
 use sha2::{Digest, Sha256};
-use std::io;
+use std::{io, ptr};
+use winapi::um::{winreg::RegQueryValueExW, winnt::REG_BINARY as WIN_REG_BINARY};
 use winreg::{enums::REG_BINARY, RegKey, RegValue};
 use zeroize::Zeroizing;
 
@@ -68,9 +69,18 @@ impl Bundle {
 pub(crate) fn save_candidate(
     store: &RegKey, scope: IdentityScope, bundle: &Bundle, expected_ca_sha256: &[u8; 32],
 ) -> io::Result<()> {
+    check_storage(store, scope)?;
     bundle.check_root(expected_ca_sha256)?;
     validate_credentials(bundle)?;
     write_envelope(store, scope, bundle)
+}
+
+fn check_storage(store: &RegKey, scope: IdentityScope) -> io::Result<()> {
+    scope.check_process()?;
+    if scope == IdentityScope::Service {
+        super::acl::check_service_storage(store)?;
+    }
+    Ok(())
 }
 
 fn validate_credentials(bundle: &Bundle) -> io::Result<()> {
@@ -88,6 +98,7 @@ fn write_envelope(store: &RegKey, scope: IdentityScope, bundle: &Bundle) -> io::
 pub(crate) fn load_candidate(
     store: &RegKey, scope: IdentityScope, expected_ca_sha256: &[u8; 32],
 ) -> io::Result<Bundle> {
+    check_storage(store, scope)?;
     let bundle = read_envelope(store, scope, expected_ca_sha256)?;
     validate_credentials(&bundle)?;
     Ok(bundle)
@@ -97,18 +108,34 @@ fn read_envelope(
     store: &RegKey, scope: IdentityScope, expected_ca_sha256: &[u8; 32],
 ) -> io::Result<Bundle> {
     scope.check_process()?;
-    let value = store.get_raw_value(VALUE)?;
-    if value.vtype != REG_BINARY || value.bytes.is_empty() || value.bytes.len() > PROTECTED_LIMIT {
-        return Err(invalid("invalid protected registry value"));
-    }
-    let plaintext = unprotect_bundle(scope, &value.bytes)?;
+    let value = read_bounded_value(store)?;
+    let plaintext = unprotect_bundle(scope, &value)?;
     let bundle = Bundle::decode(&plaintext)?;
     bundle.check_root(expected_ca_sha256)?;
     Ok(bundle)
 }
 
+// Bounded allocation even if a hostile registry value is enormous. A
+// concurrently growing value returns ERROR_MORE_DATA instead of reallocating.
+fn read_bounded_value(store: &RegKey) -> io::Result<Vec<u8>> {
+    let name: Vec<u16> = VALUE.encode_utf16().chain(Some(0)).collect();
+    let mut data = vec![0u8; PROTECTED_LIMIT];
+    let mut size = data.len() as u32;
+    let mut kind = 0;
+    let status = unsafe {
+        RegQueryValueExW(store.raw_handle(), name.as_ptr(), ptr::null_mut(), &mut kind,
+            data.as_mut_ptr(), &mut size)
+    };
+    if status != 0 { return Err(io::Error::from_raw_os_error(status)); }
+    if kind != WIN_REG_BINARY || size == 0 || size as usize > PROTECTED_LIMIT {
+        return Err(invalid("invalid protected registry value"));
+    }
+    data.truncate(size as usize);
+    Ok(data)
+}
+
 pub(crate) fn remove_candidate(store: &RegKey, scope: IdentityScope) -> io::Result<()> {
-    scope.check_process()?;
+    check_storage(store, scope)?;
     store.delete_value(VALUE)
 }
 
@@ -179,7 +206,19 @@ mod tests {
         assert!(read_envelope(&reopened, other, &expected).is_err());
         assert!(read_envelope(&reopened, scope, &[0;32]).is_err());
         drop(reopened);
-        remove_candidate(&key, scope).unwrap();
+        // The temporary HKCU key is not a service-approved storage location.
+        // Test removal of the envelope independently of service ACL policy.
+        if scope == IdentityScope::User {
+            remove_candidate(&key, scope).unwrap();
+        } else {
+            key.delete_value(VALUE).unwrap();
+        }
+        key.set_raw_value(VALUE, &RegValue { vtype: REG_BINARY, bytes: vec![0; PROTECTED_LIMIT + 1] }).unwrap();
+        assert!(read_bounded_value(&key).is_err());
+        key.delete_value(VALUE).unwrap();
+        key.set_value(VALUE, &"not binary").unwrap();
+        assert!(read_bounded_value(&key).is_err());
+        key.delete_value(VALUE).unwrap();
         assert!(read_envelope(&key, scope, &expected).is_err());
         drop(key);
         drop(cleanup);
