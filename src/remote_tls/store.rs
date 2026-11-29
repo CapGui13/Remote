@@ -214,6 +214,14 @@ mod tests {
         save_candidate(&key, scope, &b, &expected, &expected_device).unwrap();
         let original = read_bounded_value(&key).unwrap();
         assert!(!original.windows(b.key.len()).any(|x| x == b.key.as_slice()));
+        // Corruption of the protected record must fail before any candidate
+        // is returned. Restore only the original synthetic fixture.
+        let mut damaged = original.clone();
+        let midpoint = damaged.len() / 2;
+        damaged[midpoint] ^= 0x80;
+        key.set_raw_value(VALUE, &RegValue { vtype: REG_BINARY, bytes: damaged }).unwrap();
+        assert!(load_candidate(&key, scope, &expected, &expected_device).is_err());
+        key.set_raw_value(VALUE, &RegValue { vtype: REG_BINARY, bytes: original.clone() }).unwrap();
         let reopened = hkcu.open_subkey(&cleanup.1).unwrap();
         let restored = load_candidate(&reopened, scope, &expected, &expected_device).unwrap();
         assert_eq!(restored.cert, b.cert);

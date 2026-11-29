@@ -35,4 +35,4 @@ Client et hôte de bureau distant Windows 10/11 x64 pour des ordinateurs explici
 | T12 | Signature et intégrité | Signature vérifiée avant diffusion ; empreintes SHA-256 disponibles |
 
 ## État
-Branche `remote/windows-v1`. Workflow ajouté ; aucune compilation réussie ni recette Windows réelle constatée à ce stade. Pas de release ni de fusion. Un artefact non signé de référence n'est pas une version Remote prête à installer en production.
+Branche `remote/windows-v1`. Compilation intégrale et tests CI réussis au jalon e27288208c8ee05c127c393e5951d6e0b50d853e (W4 46267044516, W3 46267044442). Artefact non signé disponible ; aucune recette Windows réelle constatée. T01–T12 ne sont pas déclarés intégralement validés. Pas de release ni de fusion. Le candidat TLS reste limité au laboratoire ; aucune connexion Internet de production activée.

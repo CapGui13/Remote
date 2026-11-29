@@ -28,6 +28,11 @@ impl Drop for Descriptor {
     }
 }
 
+// Standard ACCESS_ALLOWED_ACE: 4-byte header, 4-byte mask, then SID.
+fn valid_sid_extent(ace_size: usize, sub_authorities: u8) -> bool {
+    sub_authorities <= 15 && ace_size == 16 + 4 * usize::from(sub_authorities)
+}
+
 /// Strict candidate policy: protected DACL, trusted owner, explicit allow
 /// entries only for SYSTEM and local Administrators, full SYSTEM access.
 /// Reject more complex ACLs rather than guessing effective permissions.
@@ -68,7 +73,12 @@ unsafe fn validate_descriptor(sd: PSECURITY_DESCRIPTOR) -> io::Result<()> {
         }
         let ace = &*raw.cast::<ACCESS_ALLOWED_ACE>();
         let sid = ptr::addr_of!(ace.SidStart) as PSID;
-        if IsValidSid(sid) == 0 { return Err(denied()); }
+        // The size check above guarantees the fixed eight-byte SID header.
+        // Validate the declared extent before calling helpers that inspect
+        // variable-length subauthorities. Reject malformed or padded ACEs.
+        let sub_authorities = *sid.cast::<u8>().add(1);
+        if !valid_sid_extent(header.AceSize as usize, sub_authorities)
+            || IsValidSid(sid) == 0 { return Err(denied()); }
         if IsWellKnownSid(sid, WinLocalSystemSid) != 0 {
             system_mask |= ace.Mask;
         } else if IsWellKnownSid(sid, WinBuiltinAdministratorsSid) == 0 {
@@ -104,6 +114,18 @@ mod tests {
         };
         assert_ne!(ok, 0, "test descriptor failed to parse");
         unsafe { validate_descriptor(sd.0).is_ok() }
+    }
+
+    #[test]
+    fn declared_sid_extent_is_bounded_by_ace() {
+        for count in 0..=15u8 {
+            let extent = 16 + 4 * usize::from(count);
+            assert!(valid_sid_extent(extent, count));
+            assert!(!valid_sid_extent(extent - 1, count));
+            assert!(!valid_sid_extent(extent + 4, count));
+        }
+        assert!(!valid_sid_extent(80, 16));
+        assert!(!valid_sid_extent(1036, 255));
     }
 
     #[test]

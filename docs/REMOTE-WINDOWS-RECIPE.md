@@ -18,3 +18,13 @@ Prérequis : deux machines ou VM de test Windows 10/11 x64 autorisées, réseau 
 | A12 Cohabitation | Après audit des composants partagés uniquement : installation/désinstallation séparées sur VM jetable |
 
 Enregistrer pour chaque contrôle : version, commit, OS, résultat PASS/FAIL, preuve non sensible (aucun secret ou capture de données personnelles), et anomalie. La CI valide A1 uniquement et les tests unitaires associés. Aucun rapport physique n'a été produit.
+
+## État des preuves au jalon du 29 novembre 2026
+
+- SHA source : e27288208c8ee05c127c393e5951d6e0b50d853e.
+- W4 : https://github.com/CapGui13/Remote/actions/runs/46267044516 (succès, quatre jobs).
+- W3 : https://github.com/CapGui13/Remote/actions/runs/46267044442 (succès, six jobs).
+- Artefact non signé : https://github.com/CapGui13/Remote/actions/runs/46267044516/artifacts/15313688075. Candidat privé, non distribuable en production.
+- A1 : PASS CI au SHA ci-dessus. A2–A12 : NOT RUN en conditions réelles ; aucun test sur les PC de l'utilisateur.
+
+La vérification du stockage de certificats dans une clé HKCU temporaire et du transport TLS loopback ne remplace ni la vérification du service sous LocalSystem, ni le test de session sur réseau réel. Le profil de laboratoire n'autorise aucun accès Internet. Avant tout essai physique, utiliser des VM autorisées, isolées, et contrôler les prérequis, l'authentification, les restrictions de permissions et la possibilité de retrait d'accès. Aucune modification du système de démarrage ni du serveur n'a été effectuée dans cette passe.

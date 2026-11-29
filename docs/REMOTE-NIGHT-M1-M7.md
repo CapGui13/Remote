@@ -41,5 +41,7 @@ Reprendre les commits et résultats CI à chaque passage. Regrouper les lots coh
 
 - W2 46266941959 et W3 46266941940 réussis pour le lot cb0d007. Le dernier W1 (46266455359) couvre les mêmes sources Windows, non modifiées depuis. Jalon W4 unique demandé, avec exécution explicite du test valid_candidate_registry_lifecycle en plus du test FramedStream, des autres tests et du packaging. La compilation complète sur ce jalon reste à constater. Elle ne validera pas l'enrôlement/service/transport de production, le serveur Oracle ou les essais physiques.
 
+- Jalon e272882 : W4 46267044516 et W3 46267044442 réussis (10/10), archive 15313688075 non signée. Dépendances C++ : restauration 2 s, installation 22 s contre 954 s au premier run ; compilation intégrale 33 min 32 s. Reprise : contrôle de la taille déclarée des SID dans les ACE avant lecture variable et test de corruption du vrai bundle protégé par DPAPI ; tests W1/W3 demandés. Actualisation des preuves et des limites dans les recettes V1 et Windows. M1–M7 restent non définitivement validées : le raccordement opérationnel, le compte Oracle, l'autorisation de production et les essais réels ne sont pas couverts par ce lot. Aucun service ni machine réelle modifiés.
+
 ## Rapport final
 Pour M1–M7 distinguer CODE / TESTS PASSÉS / RESTE À VALIDER / BLOQUÉ, donner liens des runs, SHA, artefact s'il existe. Les tests réels M8–M12 ne sont pas déclarés faits. Finir par M1–M7 DÉFINITIVEMENT VALIDÉES : OUI/NON.
