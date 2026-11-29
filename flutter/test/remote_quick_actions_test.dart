@@ -65,6 +65,29 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('setup overview never opens settings without explicit action',
+      (tester) async {
+    final opened = <String>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+        SingleChildScrollView(child: RemoteSetupOverview(
+          steps: [
+            RemoteSetupStep(title: 'Security', description: 'Owner approval',
+                actionLabel: 'Open security', onOpen: () => opened.add('security')),
+            const RemoteSetupStep(title: 'Unavailable network',
+                description: 'Not enabled', actionLabel: 'Open network'),
+          ],
+          note: 'Preview, not ready',
+        )))));
+    expect(opened, isEmpty);
+    expect(find.text('1. Security'), findsOneWidget);
+    expect(find.text('2. Unavailable network'), findsOneWidget);
+    expect(find.text('Open network'), findsNothing);
+    expect(find.text('Preview, not ready'), findsOneWidget);
+    await tester.tap(find.text('Open security'));
+    expect(opened, ['security']);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets('access guide works at 180px in ${brightness.name}', (tester) async {
       var opened = 0;

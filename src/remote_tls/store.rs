@@ -69,12 +69,31 @@ pub(crate) fn save_candidate(
     store: &RegKey, scope: IdentityScope, bundle: &Bundle, expected_ca_sha256: &[u8; 32],
 ) -> io::Result<()> {
     bundle.check_root(expected_ca_sha256)?;
+    validate_credentials(bundle)?;
+    write_envelope(store, scope, bundle)
+}
+
+fn validate_credentials(bundle: &Bundle) -> io::Result<()> {
+    super::tls_config(bundle.ca.clone(), bundle.cert.clone(), bundle.key.to_vec())?;
+    Ok(())
+}
+
+// Internal codec/DPAPI primitive; intentionally not an enrollment API.
+fn write_envelope(store: &RegKey, scope: IdentityScope, bundle: &Bundle) -> io::Result<()> {
     let encoded = bundle.encode()?;
     let encrypted = protect_bundle(scope, &encoded)?;
     store.set_raw_value(VALUE, &RegValue { vtype: REG_BINARY, bytes: encrypted.to_vec() })
 }
 
 pub(crate) fn load_candidate(
+    store: &RegKey, scope: IdentityScope, expected_ca_sha256: &[u8; 32],
+) -> io::Result<Bundle> {
+    let bundle = read_envelope(store, scope, expected_ca_sha256)?;
+    validate_credentials(&bundle)?;
+    Ok(bundle)
+}
+
+fn read_envelope(
     store: &RegKey, scope: IdentityScope, expected_ca_sha256: &[u8; 32],
 ) -> io::Result<Bundle> {
     scope.check_process()?;
@@ -146,17 +165,22 @@ mod tests {
         let expected = fingerprint(&b);
         assert!(load_candidate(&key, scope, &expected).is_err());
         assert!(save_candidate(&key, scope, &b, &[0;32]).is_err());
-        save_candidate(&key, scope, &b, &expected).unwrap();
+        // Synthetic byte strings must never be accepted as credentials.
+        assert!(save_candidate(&key, scope, &b, &expected).is_err());
+        assert!(key.get_raw_value(VALUE).is_err());
+        // Test the underlying envelope independently of certificate parsing.
+        write_envelope(&key, scope, &b).unwrap();
         let raw = key.get_raw_value(VALUE).unwrap();
         assert!(!raw.bytes.windows(b.key.len()).any(|x| x == b.key.as_slice()));
         let reopened = hkcu.open_subkey(&cleanup.1).unwrap();
-        let restored = load_candidate(&reopened, scope, &expected).unwrap();
+        let restored = read_envelope(&reopened, scope, &expected).unwrap();
+        assert!(load_candidate(&reopened, scope, &expected).is_err());
         assert_eq!(restored.key.as_slice(), b.key.as_slice());
-        assert!(load_candidate(&reopened, other, &expected).is_err());
-        assert!(load_candidate(&reopened, scope, &[0;32]).is_err());
+        assert!(read_envelope(&reopened, other, &expected).is_err());
+        assert!(read_envelope(&reopened, scope, &[0;32]).is_err());
         drop(reopened);
         remove_candidate(&key, scope).unwrap();
-        assert!(load_candidate(&key, scope, &expected).is_err());
+        assert!(read_envelope(&key, scope, &expected).is_err());
         drop(key);
         drop(cleanup);
     }

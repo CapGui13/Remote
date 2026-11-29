@@ -123,3 +123,56 @@ class RemoteAccessGuide extends StatelessWidget {
     );
   }
 }
+
+
+/// Navigation-only setup steps. No credentials, writes, or readiness claims.
+class RemoteSetupStep {
+  const RemoteSetupStep({
+    required this.title,
+    required this.description,
+    required this.actionLabel,
+    this.onOpen,
+  });
+
+  final String title;
+  final String description;
+  final String actionLabel;
+  final VoidCallback? onOpen;
+}
+
+/// Shows the actual steps the owner must verify, not a fictional progress meter.
+class RemoteSetupOverview extends StatelessWidget {
+  const RemoteSetupOverview({
+    super.key,
+    required this.steps,
+    required this.note,
+  });
+
+  final List<RemoteSetupStep> steps;
+  final String note;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var index = 0; index < steps.length; index++) ...[
+          if (index != 0) const Divider(height: 20),
+          Text('${index + 1}. ${steps[index].title}',
+              style: theme.textTheme.titleSmall),
+          const SizedBox(height: 4),
+          Text(steps[index].description, style: theme.textTheme.bodyMedium),
+          if (steps[index].onOpen != null)
+            TextButton(
+              onPressed: steps[index].onOpen,
+              child: Text(steps[index].actionLabel),
+            ),
+        ],
+        const Divider(height: 24),
+        Text(note, style: theme.textTheme.bodySmall),
+      ],
+    );
+  }
+}

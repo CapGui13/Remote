@@ -117,8 +117,14 @@ async def run(state):
                 b_cert, b_key = root / "b.der", root / "b-key.der"
                 subprocess.run(["openssl", "x509", "-in", str(b[0]), "-outform", "DER", "-out", str(b_cert)], check=True)
                 subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", str(b[1]), "-outform", "DER", "-out", str(b_key)], check=True)
+                _, unrelated_ca = create_ca(root, "unrelated-lab-ca")
+                unrelated_der, server_der, server_key_der = [root / n for n in ("other-ca.der", "server.der", "server-key.der")]
+                for pem, der in ((unrelated_ca, unrelated_der), (cert[0], server_der)):
+                    subprocess.run(["openssl", "x509", "-in", str(pem), "-outform", "DER", "-out", str(der)], check=True)
+                subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", str(cert[1]), "-outform", "DER", "-out", str(server_key_der)], check=True)
                 proc = await asyncio.create_subprocess_exec(native, f"127.0.0.1:{port}", str(der_ca), str(der_cert), str(der_key),
-                                                            str(b_cert), str(b_key), native_pair.decode(), public_key.decode())
+                                                            str(b_cert), str(b_key), native_pair.decode(), public_key.decode(),
+                                                            str(unrelated_der), str(server_der), str(server_key_der))
                 if await asyncio.wait_for(proc.wait(), 20) != 0:
                     raise RuntimeError("native TLS protocol checks failed")
             else:

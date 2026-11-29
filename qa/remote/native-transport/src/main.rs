@@ -4,20 +4,26 @@ extern crate self as hbb_common;
 pub use tokio;
 #[path = "../../../../src/remote_tls.rs"]
 mod remote_tls;
-use remote_tls::{connect_lab, tls_config, send_datagram, receive_datagram, Role};
+use remote_tls::{connect_lab, tls_config, tls_config_at, send_datagram, receive_datagram, Role};
+use tokio_rustls::rustls::pki_types::UnixTime;
 use std::{io, net::SocketAddr, path::PathBuf};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if args.len() != 8 { return Err("expected lab endpoint, five DER files and test pairing metadata".into()); }
+    if args.len() != 11 { return Err("expected isolated lab credentials and pairing metadata".into()); }
     let addr: SocketAddr = args[0].to_str().ok_or("invalid endpoint")?.parse()?;
-    let config = tls_config(
-        std::fs::read(PathBuf::from(&args[1]))?,
-        std::fs::read(PathBuf::from(&args[2]))?,
-        std::fs::read(PathBuf::from(&args[3]))?,
-    )?;
+    let read = |i: usize| std::fs::read(PathBuf::from(&args[i]));
+    let config = tls_config(read(1)?, read(2)?, read(3)?)?;
+    assert!(tls_config(read(1)?, read(2)?, read(5)?).is_err(), "mismatched private key");
+    assert!(tls_config(read(8)?, read(2)?, read(3)?).is_err(), "untrusted client issuer");
+    assert!(tls_config(read(1)?, read(9)?, read(10)?).is_err(), "server-only certificate");
+    let later = UnixTime::since_unix_epoch(std::time::Duration::from_secs(
+        UnixTime::now().as_secs() + 3 * 86400));
+    assert!(tls_config_at(read(1)?, read(2)?, read(3)?, later).is_err(), "expired certificate");
+    assert!(tls_config(read(1)?, vec![0; 16 * 1024 + 1], read(3)?).is_err(), "oversized certificate");
+    println!("PASS: native credential validation rejects key mismatch, wrong issuer, wrong usage, expired and oversized certificate");
     assert!(connect_lab(addr, "wrong.test", config.clone(), Role::Id).await.is_err());
     let mut tcp = connect_lab(addr, "remote.test", config.clone(), Role::Id).await?;
     // Pinned server's ordinary ID listener: framed empty TestNatRequest.

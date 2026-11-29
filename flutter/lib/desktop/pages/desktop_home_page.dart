@@ -77,6 +77,51 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         block: _block, mask: true, use: canBeBlocked, child: child);
   }
 
+  Future<void> _showRemoteSetup(BuildContext context) async {
+    final page = await showDialog<SettingsTabKey>(
+      context: context,
+      builder: (dialogContext) {
+        RemoteSetupStep step(String title, String detail, SettingsTabKey? target) {
+          final available = target != null && DesktopSettingPage.tabKeys.contains(target);
+          return RemoteSetupStep(
+            title: translate(title),
+            description: translate(detail),
+            actionLabel: translate('Configure'),
+            onOpen: available
+                ? () => Navigator.of(dialogContext).pop(target)
+                : null,
+          );
+        }
+        return AlertDialog(
+          title: Text(translate('remote_setup_title')),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: RemoteSetupOverview(
+                steps: [
+                  step('remote_setup_service_title', 'remote_setup_service_detail', SettingsTabKey.general),
+                  step('remote_setup_security_title', 'remote_setup_security_detail', SettingsTabKey.safety),
+                  step('remote_setup_network_title', 'remote_setup_network_detail', SettingsTabKey.network),
+                  step('remote_setup_verify_title', 'remote_setup_verify_detail', null),
+                ],
+                note: translate('remote_tls_preview_status'),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(translate('Close')),
+            ),
+          ],
+        );
+      },
+    );
+    if (page != null && context.mounted) {
+      DesktopSettingPage.switch2page(page);
+    }
+  }
+
   Widget buildLeftPane(BuildContext context) {
     final isIncomingOnly = bind.isIncomingOnly();
     final isOutgoingOnly = bind.isOutgoingOnly();
@@ -105,7 +150,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             description: translate('remote_unattended_home'),
             status: translate('remote_tls_preview_status'),
             actionLabel: translate('Configure'),
-            onOpen: () => DesktopSettingPage.switch2page(SettingsTabKey.safety),
+            onOpen: () => _showRemoteSetup(context),
           ),
         ),
       FutureBuilder<Widget>(

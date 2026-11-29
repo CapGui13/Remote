@@ -2,7 +2,7 @@
 //! accepted. No runtime configuration, no credential storage, no fallback.
 use std::{io, net::SocketAddr, sync::Arc, time::Duration};
 use hbb_common::tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream, time::timeout};
-use tokio_rustls::{client::TlsStream, rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, ServerName}}, TlsConnector};
+use tokio_rustls::{client::TlsStream, rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime}}, TlsConnector};
 
 const DEADLINE: Duration = Duration::from_secs(5);
 const MAX_DATAGRAM: usize = 65507;
@@ -35,15 +35,41 @@ pub(crate) fn tls_config(
     device_cert_der: Vec<u8>,
     device_key_der: Vec<u8>,
 ) -> io::Result<Arc<rustls::ClientConfig>> {
+    tls_config_at(ca_der, device_cert_der, device_key_der, UnixTime::now())
+}
+
+/// Explicit clock for isolated laboratory regression tests. All normal callers
+/// use tls_config, which checks the current time. No authorization is granted
+/// by local validation; the server must independently authorize the device.
+pub(crate) fn tls_config_at(
+    ca_der: Vec<u8>,
+    device_cert_der: Vec<u8>,
+    device_key_der: Vec<u8>,
+    now: UnixTime,
+) -> io::Result<Arc<rustls::ClientConfig>> {
+    if [ca_der.len(), device_cert_der.len(), device_key_der.len()]
+        .iter().any(|n| *n == 0 || *n > 16 * 1024) {
+        return Err(invalid("invalid credential field length"));
+    }
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut roots = rustls::RootCertStore::empty();
     roots.add(CertificateDer::from(ca_der)).map_err(invalid)?;
+    let certificate = CertificateDer::from(device_cert_der);
+    // Candidate bundle format v1 supports a directly signed client
+    // certificate, not an arbitrary intermediate chain.
+    let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(roots.clone()), provider.clone()).build().map_err(invalid)?;
+    verifier.verify_client_cert(&certificate, &[], now).map_err(invalid)?;
     let key = PrivateKeyDer::try_from(device_key_der).map_err(invalid)?;
-    let config = rustls::ClientConfig::builder_with_provider(
-        Arc::new(rustls::crypto::ring::default_provider()))
+    let identity = rustls::sign::CertifiedKey::from_der(vec![certificate], key, &provider)
+        .map_err(invalid)?;
+    // Reject even an unknown key-consistency result: the bundle must prove
+    // that its public and private keys match before storage/use.
+    identity.keys_match().map_err(invalid)?;
+    let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13]).map_err(invalid)?
         .with_root_certificates(roots)
-        .with_client_auth_cert(vec![CertificateDer::from(device_cert_der)], key)
-        .map_err(invalid)?;
+        .with_client_cert_resolver(Arc::new(rustls::sign::SingleCertAndKey::from(identity)));
     Ok(Arc::new(config))
 }
 
