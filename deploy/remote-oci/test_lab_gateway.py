@@ -5,6 +5,7 @@ import ssl
 import subprocess
 import tempfile
 import unittest
+from lab_ledger import LabLedger
 from lab_gateway import (LabGateway, server_context, client_context, fingerprint,
                          read_datagram, write_datagram, close_writer)
 
@@ -171,3 +172,46 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await asyncio.wait_for(reader.readexactly(5), 3), b"still")
         finally:
             await close_writer(writer)
+
+
+    async def test_active_expiry_closes_existing_tls_connection(self):
+        # Synthetic clock; no reliance on timing of certificate expiry.
+        with tempfile.TemporaryDirectory() as directory:
+            clock = [100]
+            ledger = LabLedger.create(pathlib.Path(directory) / "ledger.json", lambda: clock[0])
+            a, b = fp(self.a[0]), fp(self.b[0])
+            ledger.enroll(a, "labpeerA", 200)
+            ledger.enroll(b, "labpeerB", 300)
+            port = self.echo.sockets[0].getsockname()[1]
+            gateway = LabGateway(server_context(self.ca, *self.server), {a, b},
+                tcp_ports={2: port, 3: port},
+                registration_ids={a: b"labpeerA", b: b"labpeerB"}, ledger=ledger)
+            self.port = await gateway.start()
+            try:
+                reader, writer = await self.connect(self.a)
+                try:
+                    writer.write(b"\x02hello")
+                    await writer.drain()
+                    self.assertEqual(await asyncio.wait_for(reader.readexactly(5), 3), b"hello")
+                    clock[0] = 200
+                    self.assertEqual(await asyncio.wait_for(reader.read(1), 3), b"")
+                finally:
+                    await close_writer(writer)
+                before = gateway.backend_opens
+                reader, writer = await self.connect(self.a)
+                try:
+                    writer.write(b"\x02again")
+                    await writer.drain()
+                    self.assertEqual(await asyncio.wait_for(reader.read(1), 3), b"")
+                    self.assertEqual(gateway.backend_opens, before)
+                finally:
+                    await close_writer(writer)
+                reader, writer = await self.connect(self.b)
+                try:
+                    writer.write(b"\x02still")
+                    await writer.drain()
+                    self.assertEqual(await asyncio.wait_for(reader.readexactly(5), 3), b"still")
+                finally:
+                    await close_writer(writer)
+            finally:
+                await gateway.stop()

@@ -61,6 +61,16 @@ impl Bundle {
         if &actual != expected_ca_sha256 { return Err(invalid("CA fingerprint mismatch")); }
         Ok(())
     }
+
+    /// The expected fingerprint must come from an independent, explicitly
+    /// approved enrollment record, never from the bundle being checked.
+    pub(crate) fn check_device(&self, expected_device_sha256: &[u8; 32]) -> io::Result<()> {
+        let actual: [u8; 32] = Sha256::digest(&self.cert).into();
+        if &actual != expected_device_sha256 {
+            return Err(invalid("device certificate fingerprint mismatch"));
+        }
+        Ok(())
+    }
 }
 
 /// A single binary registry value preserves a complete protected bundle.
@@ -68,9 +78,11 @@ impl Bundle {
 /// No automatic creation or service authorization happens here.
 pub(crate) fn save_candidate(
     store: &RegKey, scope: IdentityScope, bundle: &Bundle, expected_ca_sha256: &[u8; 32],
+    expected_device_sha256: &[u8; 32],
 ) -> io::Result<()> {
     check_storage(store, scope)?;
     bundle.check_root(expected_ca_sha256)?;
+    bundle.check_device(expected_device_sha256)?;
     validate_credentials(bundle)?;
     write_envelope(store, scope, bundle)
 }
@@ -97,9 +109,11 @@ fn write_envelope(store: &RegKey, scope: IdentityScope, bundle: &Bundle) -> io::
 
 pub(crate) fn load_candidate(
     store: &RegKey, scope: IdentityScope, expected_ca_sha256: &[u8; 32],
+    expected_device_sha256: &[u8; 32],
 ) -> io::Result<Bundle> {
     check_storage(store, scope)?;
     let bundle = read_envelope(store, scope, expected_ca_sha256)?;
+    bundle.check_device(expected_device_sha256)?;
     validate_credentials(&bundle)?;
     Ok(bundle)
 }
@@ -149,6 +163,7 @@ mod tests {
                  key: Zeroizing::new(b"synthetic key; not a private key".to_vec()) }
     }
     fn fingerprint(b: &Bundle) -> [u8; 32] { Sha256::digest(&b.ca).into() }
+    fn device_fingerprint(b: &Bundle) -> [u8; 32] { Sha256::digest(&b.cert).into() }
 
     #[test]
     fn format_and_root_binding() {
@@ -184,6 +199,7 @@ mod tests {
         let b = Bundle { ca: read("ca.der"), cert: read("client.der"),
             key: Zeroizing::new(read("client-key.der")) };
         let expected = fingerprint(&b);
+        let expected_device = device_fingerprint(&b);
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let path = format!("Software\\RemoteTlsTest-{}", uuid::Uuid::new_v4());
         let (key, _) = hkcu.create_subkey(&path).unwrap();
@@ -194,24 +210,37 @@ mod tests {
         let cleanup = Cleanup(&hkcu, path);
         let scope = IdentityScope::User;
         assert!(scope.check_process().is_ok(), "test requires ordinary user scope");
-        assert!(load_candidate(&key, scope, &expected).is_err());
-        save_candidate(&key, scope, &b, &expected).unwrap();
+        assert!(load_candidate(&key, scope, &expected, &expected_device).is_err());
+        save_candidate(&key, scope, &b, &expected, &expected_device).unwrap();
         let original = read_bounded_value(&key).unwrap();
         assert!(!original.windows(b.key.len()).any(|x| x == b.key.as_slice()));
         let reopened = hkcu.open_subkey(&cleanup.1).unwrap();
-        let restored = load_candidate(&reopened, scope, &expected).unwrap();
+        let restored = load_candidate(&reopened, scope, &expected, &expected_device).unwrap();
         assert_eq!(restored.cert, b.cert);
         assert_eq!(restored.key.as_slice(), b.key.as_slice());
-        assert!(load_candidate(&reopened, scope, &[0;32]).is_err());
+        assert!(load_candidate(&reopened, scope, &[0;32], &expected_device).is_err());
+        assert!(load_candidate(&reopened, scope, &expected, &[0;32]).is_err());
+        let other = Bundle { ca: b.ca.clone(), cert: read("other-client.der"),
+            key: Zeroizing::new(read("other-client-key.der")) };
+        // A second genuine certificate from the same CA is not this device.
+        validate_credentials(&other).unwrap();
+        assert_ne!(device_fingerprint(&other), expected_device);
+        assert!(save_candidate(&key, scope, &other, &expected, &expected_device).is_err());
+        assert_eq!(read_bounded_value(&key).unwrap(), original);
+        // Even a valid protected envelope with another identity must fail.
+        write_envelope(&key, scope, &other).unwrap();
+        assert!(load_candidate(&reopened, scope, &expected, &expected_device).is_err());
+        save_candidate(&key, scope, &b, &expected, &expected_device).unwrap();
+        let original = read_bounded_value(&key).unwrap();
         let mismatched = Bundle { ca: b.ca.clone(), cert: b.cert.clone(),
             key: Zeroizing::new(read("server-key.der")) };
-        assert!(save_candidate(&key, scope, &mismatched, &expected).is_err());
+        assert!(save_candidate(&key, scope, &mismatched, &expected, &expected_device).is_err());
         assert_eq!(read_bounded_value(&key).unwrap(), original,
             "invalid replacement must leave the valid credential intact");
-        assert!(save_candidate(&key, IdentityScope::Service, &b, &expected).is_err());
+        assert!(save_candidate(&key, IdentityScope::Service, &b, &expected, &expected_device).is_err());
         drop(reopened);
         remove_candidate(&key, scope).unwrap();
-        assert!(load_candidate(&key, scope, &expected).is_err());
+        assert!(load_candidate(&key, scope, &expected, &expected_device).is_err());
         drop(key);
         drop(cleanup);
     }
@@ -233,10 +262,11 @@ mod tests {
         let other = if scope == IdentityScope::User { IdentityScope::Service } else { IdentityScope::User };
         let b = sample();
         let expected = fingerprint(&b);
-        assert!(load_candidate(&key, scope, &expected).is_err());
-        assert!(save_candidate(&key, scope, &b, &[0;32]).is_err());
+        let expected_device = device_fingerprint(&b);
+        assert!(load_candidate(&key, scope, &expected, &expected_device).is_err());
+        assert!(save_candidate(&key, scope, &b, &[0;32], &expected_device).is_err());
         // Synthetic byte strings must never be accepted as credentials.
-        assert!(save_candidate(&key, scope, &b, &expected).is_err());
+        assert!(save_candidate(&key, scope, &b, &expected, &expected_device).is_err());
         assert!(key.get_raw_value(VALUE).is_err());
         // Test the underlying envelope independently of certificate parsing.
         write_envelope(&key, scope, &b).unwrap();
@@ -244,7 +274,7 @@ mod tests {
         assert!(!raw.bytes.windows(b.key.len()).any(|x| x == b.key.as_slice()));
         let reopened = hkcu.open_subkey(&cleanup.1).unwrap();
         let restored = read_envelope(&reopened, scope, &expected).unwrap();
-        assert!(load_candidate(&reopened, scope, &expected).is_err());
+        assert!(load_candidate(&reopened, scope, &expected, &expected_device).is_err());
         assert_eq!(restored.key.as_slice(), b.key.as_slice());
         assert!(read_envelope(&reopened, other, &expected).is_err());
         assert!(read_envelope(&reopened, scope, &[0;32]).is_err());

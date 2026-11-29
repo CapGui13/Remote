@@ -121,7 +121,8 @@ class LabLedger:
 
     def renew(self, old, new, expires):
         row = self.records.get(old)
-        if row is None or row["revoked"] or new in self.records or type(expires) is not int or expires <= self.clock():
+        now = self.clock()
+        if row is None or row["revoked"] or row["expires"] <= now or new in self.records or type(expires) is not int or expires <= now:
             raise ValueError("invalid renewal")
         updated = dict(self.records)
         updated[old] = dict(row, revoked=True)

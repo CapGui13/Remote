@@ -46,6 +46,18 @@ class LedgerTests(unittest.TestCase):
         again.revoke(self.b)
         self.assertIsNone(LabLedger.load(self.path, self.clock).lookup(self.b))
 
+    def test_expired_or_revoked_credential_cannot_renew(self):
+        self.ledger.enroll(self.a, "labpeerA", 200)
+        self.now = 200
+        with self.assertRaises(ValueError):
+            self.ledger.renew(self.a, self.b, 400)
+        self.assertIsNone(self.ledger.lookup(self.a))
+        self.assertIsNone(self.ledger.lookup(self.b))
+        self.ledger.revoke(self.a)
+        with self.assertRaises(ValueError):
+            self.ledger.renew(self.a, self.b, 400)
+        self.assertIsNone(LabLedger.load(self.path, self.clock).lookup(self.b))
+
     def test_bad_input_and_permissions(self):
         for fp, peer in [("bad", "labpeerA"), (self.a, "bad/path"), (self.a, "123456")]:
             with self.assertRaises(ValueError):
