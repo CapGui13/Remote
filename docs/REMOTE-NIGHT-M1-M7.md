@@ -63,5 +63,12 @@ Reprendre les commits et résultats CI à chaque passage. Regrouper les lots coh
 
 Prochaine recette : VM Windows autorisées et isolées, preuves A1–A12 dans REMOTE-WINDOWS-RECIPE.md, contrôles d'authentification, de révocation et de désinstallation. Aucune exposition publique, fusion ou release. M1–M7 DÉFINITIVEMENT VALIDÉES : NON.
 
+## Suite M8–M13 et benchmark CI (29 novembre 2026)
+
+- Contrôles initiaux M8–M13 : run 46281285782, six jobs réussis ; contrôles M8/M11 supplémentaires : run 46286756360, deux jobs réussis. Aucun test d'installation réelle.
+- Dépendances : le run 46287572925 relève les SHA-256 du moteur Flutter et du pilote d'écran, après correction de l'incompatibilité Python 3.10 du premier run. Les empreintes observées ne constituent pas une preuve d'authenticité indépendante. Les deux archives d'impression utilisent les empreintes des métadonnées GitHub amont.
+- Jalon 6f86e355c62f8de0aa5fd403ce7b453b0b47e1dd : W4 46291372736 réussi (4/4 jobs). 294 tests Rust réussis, aucun échec, y compris les trois tests à certificats éphémères exécutés séparément. Les quatre contrôles d'intégrité des archives ont permis le build ; l'authenticité indépendante du moteur et du pilote d'écran reste à établir. Artefact candidat non signé 15323480921. Aucune validation physique.
+- Benchmark expérimental séparé : branche ci/remote-parallel-benchmark, commit c2435f9baa0ca61e5bb012f4598873264e7052e6, run 46292848531. Trois jobs préparatoires réussis ; les deux voies Windows (packaging/Flutter et tests Rust complets) en cours lors de la revue. Pas de gain mesuré ni de fusion. Le candidat de benchmark n'est pas approuvé pour installation.
+
 ## Rapport final
 Pour M1–M7 distinguer CODE / TESTS PASSÉS / RESTE À VALIDER / BLOQUÉ, donner liens des runs, SHA, artefact s'il existe. Les tests réels M8–M12 ne sont pas déclarés faits. Finir par M1–M7 DÉFINITIVEMENT VALIDÉES : OUI/NON.
