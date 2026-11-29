@@ -1,3 +1,4 @@
 Initial checkpoint: CI reorganization, 2026-11-29.
 Grouped checkpoint: device fingerprint, certificate storage lifecycle, lab revocation, withdrawal guide; 2026-11-29.
 M3 checkpoint: actual strict engine peer key exchange over isolated TLS transport; 2026-11-29.
+M3 checkpoint retry: correct test-only Stream::Tcp conversion; 2026-11-29.

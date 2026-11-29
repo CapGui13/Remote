@@ -45,5 +45,7 @@ Reprendre les commits et résultats CI à chaque passage. Regrouper les lots coh
 
 - W1 46270566909 et W3 46270566869 réussis (7/7). M3 : réutilisation du vrai handshake client et du même pair synthétique que les tests TCP existants à travers l'adaptateur TLS loopback. Le test exige à la fois un certificat TLS client vérifié et la vérification stricte distincte de l'identité signée du pair ; échange TestDelay chiffré et refus d'une identité discordante malgré TLS valide. Aucun message de contrôle de bureau ni modification de chemin d'accès actif. W4 doit exécuter explicitement ce nouveau test, les tests précédents et le packaging. Ce test n'établit pas l'interopérabilité complète du rendez-vous, l'autorisation de session ou le déploiement. L'incompatibilité du serveur OSS 1.1.16 avec l'échange serveur-premier reste un blocage de production ; aucune activation du profil expérimental.
 
+- W1 46271247020 et W3 46271246869 réussis ; W4 46271246857 échoué à la compilation du nouveau test Rust (E0308, FramedStream au lieu de Stream). Le compilateur recommande Stream::Tcp, confirmé par l'enum du sous-module hbb_common épinglé à 450cc1d7. Correctif limité à l'enveloppe du flux dans le test ; aucune modification des garanties de sécurité, ni suppression de test. Le nouveau jalon W4 doit confirmer le résultat.
+
 ## Rapport final
 Pour M1–M7 distinguer CODE / TESTS PASSÉS / RESTE À VALIDER / BLOQUÉ, donner liens des runs, SHA, artefact s'il existe. Les tests réels M8–M12 ne sont pas déclarés faits. Finir par M1–M7 DÉFINITIVEMENT VALIDÉES : OUI/NON.

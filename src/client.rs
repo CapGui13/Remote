@@ -6073,8 +6073,8 @@ mod kx_tests {
                 }
             };
             let connect = async {
-                let mut conn: Stream = framed_lab(addr, "remote.test", client.clone(),
-                    Role::Relay).await.unwrap();
+                let mut conn = Stream::Tcp(framed_lab(addr, "remote.test", client.clone(),
+                    Role::Relay).await.unwrap());
                 assert!(!conn.is_secured());
                 let expected_peer = if verified { PEER_ID } else { "different-peer" };
                 let result = Client::secure_connection_with_policy(expected_peer,
