@@ -36,8 +36,11 @@ jobs:
           from pathlib import Path
           p = Path('archive.zip')
           assert p.stat().st_size == int(os.environ['ARCHIVE_SIZE']), 'Archive size differs from release metadata'
+          h = hashlib.sha256()
           with p.open('rb') as f:
-              digest = hashlib.file_digest(f, 'sha256').hexdigest()
+              for chunk in iter(lambda: f.read(1024 * 1024), b''):
+                  h.update(chunk)
+          digest = h.hexdigest()
           report = {'name':os.environ['ARCHIVE_NAME'],'url':os.environ['ARCHIVE_URL'],'size':p.stat().st_size,'observed_sha256':digest,'trust':'OBSERVED ONLY; not independently authenticated and not approved for production'}
           Path('archive-evidence.json').write_text(json.dumps(report,indent=2)+'\n')
           print(json.dumps(report,indent=2))
