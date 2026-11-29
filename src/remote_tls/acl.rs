@@ -93,7 +93,7 @@ pub(crate) fn check_service_storage(key: &RegKey) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winapi::um::sddl::ConvertStringSecurityDescriptorToSecurityDescriptorW;
+    use winapi::shared::sddl::ConvertStringSecurityDescriptorToSecurityDescriptorW;
 
     fn check(sddl: &str) -> bool {
         let wide: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
