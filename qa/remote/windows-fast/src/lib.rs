@@ -1,5 +1,5 @@
 //! Isolated Windows primitive harness; no service, installation, or access session.
-//! Compile the exact production ACL and DPAPI source files, without pulling in
+//! Compile the exact production ACL, DPAPI, validation and storage source files, without pulling in
 //! the audio/video/Flutter engine. The platform boundary below is a real
 //! current-process SID query, not a mock; the application's distinct platform
 //! implementation is still tested by the full build.
@@ -10,6 +10,11 @@
 mod acl;
 #[path = "../../../../src/remote_tls/identity.rs"]
 mod identity;
+#[path = "../../../../src/remote_tls/credentials.rs"]
+mod credentials;
+#[path = "../../../../src/remote_tls/store.rs"]
+mod store;
+use credentials::tls_config;
 
 mod platform {
     use std::{io, mem, ptr};

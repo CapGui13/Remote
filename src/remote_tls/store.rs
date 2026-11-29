@@ -173,6 +173,49 @@ mod tests {
         assert!(b.encode().is_err());
     }
 
+    // Run explicitly in CI with freshly generated, disposable certificates.
+    // No production path, service activation, or machine-wide DPAPI scope.
+    #[test]
+    #[ignore = "requires ephemeral test certificate fixtures"]
+    fn valid_candidate_registry_lifecycle() {
+        let dir = std::path::PathBuf::from(std::env::var_os("REMOTE_TLS_FIXTURES")
+            .expect("missing test fixture directory"));
+        let read = |name| std::fs::read(dir.join(name)).unwrap();
+        let b = Bundle { ca: read("ca.der"), cert: read("client.der"),
+            key: Zeroizing::new(read("client-key.der")) };
+        let expected = fingerprint(&b);
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let path = format!("Software\\RemoteTlsTest-{}", uuid::Uuid::new_v4());
+        let (key, _) = hkcu.create_subkey(&path).unwrap();
+        struct Cleanup<'a>(&'a RegKey, String);
+        impl Drop for Cleanup<'_> {
+            fn drop(&mut self) { let _ = self.0.delete_subkey_all(&self.1); }
+        }
+        let cleanup = Cleanup(&hkcu, path);
+        let scope = IdentityScope::User;
+        assert!(scope.check_process().is_ok(), "test requires ordinary user scope");
+        assert!(load_candidate(&key, scope, &expected).is_err());
+        save_candidate(&key, scope, &b, &expected).unwrap();
+        let original = read_bounded_value(&key).unwrap();
+        assert!(!original.windows(b.key.len()).any(|x| x == b.key.as_slice()));
+        let reopened = hkcu.open_subkey(&cleanup.1).unwrap();
+        let restored = load_candidate(&reopened, scope, &expected).unwrap();
+        assert_eq!(restored.cert, b.cert);
+        assert_eq!(restored.key.as_slice(), b.key.as_slice());
+        assert!(load_candidate(&reopened, scope, &[0;32]).is_err());
+        let mismatched = Bundle { ca: b.ca.clone(), cert: b.cert.clone(),
+            key: Zeroizing::new(read("server-key.der")) };
+        assert!(save_candidate(&key, scope, &mismatched, &expected).is_err());
+        assert_eq!(read_bounded_value(&key).unwrap(), original,
+            "invalid replacement must leave the valid credential intact");
+        assert!(save_candidate(&key, IdentityScope::Service, &b, &expected).is_err());
+        drop(reopened);
+        remove_candidate(&key, scope).unwrap();
+        assert!(load_candidate(&key, scope, &expected).is_err());
+        drop(key);
+        drop(cleanup);
+    }
+
     #[test]
     fn registry_roundtrip_and_removal() {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);

@@ -4,7 +4,7 @@
 
 | Circuit | Déclenchement | Couverture |
 |---|---|---|
-| W1 Windows rapide | modifications ACL/DPAPI/endpoint, manifests, harness | compilation et tests des fichiers ACL et identité DPAPI réels sur Windows ; le harness interroge le SID du processus via WinAPI, sans service ni moteur |
+| W1 Windows rapide | modifications ACL/DPAPI/endpoint, manifests, harness | compilation et tests des fichiers ACL, identité DPAPI, validation des certificats et stockage candidat réels sur Windows ; cycle de vie dans une clé HKCU temporaire, sans service ni moteur |
 | W2 Flutter rapide | modifications Flutter/traductions/harness | quatre suites de tests réelles (marque, configuration/favoris, reconnexion, formatage ID) dans un paquet temporaire sans bridge natif |
 | W3 Fonctionnel | modifications réseau/serveur/transport/QA | TLS, politiques, serveur isolé, diagnostics Windows, staging Oracle, compose privé |
 | W4 Windows complet | modification du workflow, manifests/overlays C++, MSI ou scripts de packaging, ou demande de jalon | intégration Rust/Flutter, bridge, tests complets existants, FramedStream, EXE/MSI et audit |
@@ -21,4 +21,4 @@ Le cache fichier vcpkg stocke les archives de paquets compilés dans un réperto
 
 ## Limites
 
-W1 ne teste pas le stockage complet, les ACL du chemin de production, le vrai appel platform de RustDesk, ni LocalSystem après redémarrage. W2 ne compile pas la page complète ni le menu d'approbation, qui restent testés dans W4. W3 ne teste pas une session de contrôle à distance réelle. Aucune régression ne doit être masquée pour gagner du temps.
+W1 teste le stockage candidat en contexte utilisateur ordinaire, mais pas les ACL du chemin de production, le vrai appel platform de RustDesk, ni LocalSystem après redémarrage. W2 ne compile pas la page complète ni le menu d'approbation, qui restent testés dans W4. W3 ne teste pas une session de contrôle à distance réelle. Aucune régression ne doit être masquée pour gagner du temps.

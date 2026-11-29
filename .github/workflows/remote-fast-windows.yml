@@ -8,6 +8,8 @@ on:
       - '.github/workflows/remote-fast-windows.yml'
       - 'qa/remote/windows-fast/**'
       - 'src/remote_tls/**'
+      - 'src/remote_tls.rs'
+      - 'deploy/remote-oci/make_framed_test_fixtures.py'
       - 'src/remote_endpoint.rs'
       - 'src/platform/windows.rs'
       - 'Cargo.toml'
@@ -25,9 +27,18 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
-      - name: Compile and run production ACL and DPAPI source tests
+      - name: Compile and run production ACL, DPAPI and storage source tests
         shell: pwsh
         run: cargo test --manifest-path qa/remote/windows-fast/Cargo.toml
+      - name: Test real certificate lifecycle in temporary HKCU
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture_dir=$(mktemp -d)
+          trap 'rm -rf "$fixture_dir"' EXIT
+          export REMOTE_TLS_FIXTURES="$(cygpath -w "$fixture_dir")"
+          python3 deploy/remote-oci/make_framed_test_fixtures.py "$REMOTE_TLS_FIXTURES"
+          cargo test --manifest-path qa/remote/windows-fast/Cargo.toml valid_candidate_registry_lifecycle -- --ignored --nocapture
       - name: Compile and test exact endpoint policy
         shell: pwsh
         run: |
@@ -37,4 +48,4 @@ jobs:
           & $exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: State the scope of this fast check
-        run: echo "Isolated primitives only. Full engine, credential store, MSI and LocalSystem integration require separate validation."
+        run: echo "Isolated ACL/DPAPI and user-scope candidate storage. Full engine, MSI and LocalSystem integration require separate validation."

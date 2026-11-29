@@ -8,5 +8,9 @@ publish = false
 
 [dependencies]
 zeroize = "=1.8.1"
+sha2 = "=0.10.8"
+uuid = { version = "=1.16.0", features = ["v4"] }
+tokio-rustls = { version = "=0.26.0", default-features = false, features = ["ring"] }
+rustls = { version = "=0.23.28", default-features = false, features = ["ring", "std"] }
 winreg = "=0.11.0"
-winapi = { version = "=0.3.9", features = ["aclapi", "accctrl", "sddl", "securitybaseapi", "dpapi", "wincrypt", "winbase", "handleapi", "processthreadsapi", "winnt"] }
+winapi = { version = "=0.3.9", features = ["aclapi", "accctrl", "sddl", "securitybaseapi", "dpapi", "wincrypt", "winbase", "handleapi", "processthreadsapi", "winreg", "winnt"] }
