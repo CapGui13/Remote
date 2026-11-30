@@ -1,6 +1,14 @@
 lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("Remote requires an ID on the configured private server", "Remote only accepts an ID from the configured private server. Check the ID."),
+        ("Remote does not allow alternate ID servers in peer IDs", "Alternate ID servers are not allowed in Remote. Check the ID."),
+        ("Remote requires a private ID server and its public key", "A private ID server and its verified public key are required. Check the network settings."),
+        ("Remote requires a verified peer identity", "Connection refused: the other computer’s identity could not be verified. Do not bypass identity verification."),
+        ("Peer handshake id mismatch (possible MITM)", "Connection refused: the peer identity does not match (possible interception). Verify the device identity before trying again."),
+        ("Remote OCI relay policy refused the request", "Connection refused by the private relay security policy."),
+        ("Remote OCI relay address or trust root mismatch", "Connection refused: the relay address or trust root does not match the approved configuration."),
+        ("Remote requires a private ID server", "A private ID server is required. Check the network settings."),
         ("desk_tip", "Your desktop can be accessed with this ID and password."),
         ("connecting_status", "Connecting to the RustDesk network..."),
         ("remote_public_server_warning", "Private server required"),

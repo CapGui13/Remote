@@ -336,6 +336,27 @@ fn extract_placeholder(input: &str) -> (String, Option<String>) {
 
 mod test {
     #[test]
+    fn remote_connection_refusals_have_localized_explanations() {
+        use super::*;
+        let keys = [
+            "Remote requires an ID on the configured private server",
+            "Remote does not allow alternate ID servers in peer IDs",
+            "Remote requires a private ID server and its public key",
+            "Remote requires a verified peer identity",
+            "Peer handshake id mismatch (possible MITM)",
+            "Remote OCI relay policy refused the request",
+            "Remote OCI relay address or trust root mismatch",
+            "Remote requires a private ID server",
+        ];
+        for key in keys {
+            assert!(en::T.get(key).map_or(false, |s| !s.is_empty()), "{key}");
+            assert!(fr::T.get(key).map_or(false, |s| !s.is_empty() && *s != key), "{key}");
+        }
+        assert!(fr::T["Remote requires a verified peer identity"].contains("Connexion refusée"));
+        assert!(en::T["Peer handshake id mismatch (possible MITM)"].contains("possible interception"));
+    }
+
+    #[test]
     fn test_extract_placeholders() {
         use super::extract_placeholder as f;
 

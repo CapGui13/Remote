@@ -1,6 +1,14 @@
 lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("Remote requires an ID on the configured private server", ""),
+        ("Remote does not allow alternate ID servers in peer IDs", ""),
+        ("Remote requires a private ID server and its public key", ""),
+        ("Remote requires a verified peer identity", ""),
+        ("Peer handshake id mismatch (possible MITM)", ""),
+        ("Remote OCI relay policy refused the request", ""),
+        ("Remote OCI relay address or trust root mismatch", ""),
+        ("Remote requires a private ID server", ""),
         ("Status", ""),
         ("Your Desktop", ""),
         ("desk_tip", ""),

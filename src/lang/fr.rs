@@ -1,6 +1,14 @@
 lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
+        ("Remote requires an ID on the configured private server", "Remote accepte uniquement un identifiant du serveur privé configuré. Vérifiez cet identifiant."),
+        ("Remote does not allow alternate ID servers in peer IDs", "Remote n’autorise pas les serveurs alternatifs dans les identifiants. Vérifiez cet identifiant."),
+        ("Remote requires a private ID server and its public key", "Un serveur ID privé et sa clé publique vérifiée sont nécessaires. Vérifiez les paramètres réseau."),
+        ("Remote requires a verified peer identity", "Connexion refusée : l’identité de l’autre ordinateur n’a pas pu être vérifiée. Ne contournez pas cette vérification."),
+        ("Peer handshake id mismatch (possible MITM)", "Connexion refusée : l’identité du correspondant ne concorde pas (interception possible). Vérifiez son identité avant de réessayer."),
+        ("Remote OCI relay policy refused the request", "Connexion refusée par la politique de sécurité du relais privé."),
+        ("Remote OCI relay address or trust root mismatch", "Connexion refusée : l’adresse du relais ou la racine de confiance ne correspond pas à la configuration approuvée."),
+        ("Remote requires a private ID server", "Un serveur ID privé est nécessaire. Vérifiez les paramètres réseau."),
         ("Status", "État"),
         ("Your Desktop", "Votre bureau"),
         ("desk_tip", "Votre bureau est accessible via l’identifiant et le mot de passe ci-dessous."),
