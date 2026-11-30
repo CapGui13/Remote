@@ -31,4 +31,19 @@ La vérification du stockage de certificats dans une clé HKCU temporaire et du 
 
 ## Dossier candidat actuel
 
-Le dossier `qa/acceptance/candidate-record.json` référence le candidat du commit 848f30d7, build 46322871608 (6/6), artefact 15335791593, audit 46326006195 (2/2), cohérence 46326122720 (1/1). A1 seulement : PASS_CI ; A2–A12 : NOT_RUN. Le diagnostic plus récent (46326388957, 6/6) ne constitue pas une preuve d'installation. Le vérificateur de dossier contrôle la structure et refuse une validation physique fondée uniquement sur la CI ; il ne vérifie pas l'authenticité d'une observation humaine. Conserver les preuves non sensibles localement, sur des VM isolées et autorisées, et référencer uniquement des identifiants neutres. Aucun secret ni donnée personnelle dans le dépôt. Le serveur réel, les essais physiques et la signature restent bloquants. Aucun dossier de production approuvé.
+Le dossier `qa/acceptance/candidate-record.json` référence le candidat du commit de895fdd61172f6f9538ba9328469b46a84c2c8b, [build 46373865406](https://github.com/CapGui13/Remote/actions/runs/46373865406) (6/6), artefact 15356038866, [audit 46382623683](https://github.com/CapGui13/Remote/actions/runs/46382623683) (2/2), [cohérence 46382952341](https://github.com/CapGui13/Remote/actions/runs/46382952341) (1/1). La fiche actualisée a passé le [run 46420166605](https://github.com/CapGui13/Remote/actions/runs/46420166605). A1 seulement : PASS_CI ; A2–A12 : NOT_RUN. Le [run 46420981263](https://github.com/CapGui13/Remote/actions/runs/46420981263) valide des tests supplémentaires de révocation et refus de trames au laboratoire, pas le candidat Windows en session réelle. Le vérificateur de dossier contrôle la structure et non l'authenticité d'une observation humaine.
+
+## Ordre de recette et portes de décision
+
+| Phase | Contrôles | Condition de passage |
+|---|---|---|
+| P0 — Préparation | A1 ; VM jetables, snapshots, console indépendante, réseau sans accès extérieur, autorisation explicite, données factices | Vérifier les références du candidat ; ne pas prendre un artefact de staging. Pas de RustDesk existant. L'absence de marqueur dans le diagnostic ne garantit pas l'isolation. |
+| P1 — Installation isolée | A2, A3 puis A10 | Autorisation distincte pour tout essai de l'installateur non signé, uniquement en VM dédiée ; aucun accès réel ni exposition publique. Vérifier état avant/après, absence de trafic imprévu, retrait de l'application et de ses accès ; restaurer le snapshot en cas d'échec. |
+| P2 — Préconditions de réseau | A4, A5, A8, A11 | Bloquée tant que la compatibilité effective du client et du serveur sur le profil choisi et son autorisation ne sont pas démontrées en laboratoire. Aucun assouplissement de l'authentification ni repli public. |
+| P3 — Session autorisée | A6, A7, A9 | Bloquée avant P2 ; valider authentification incorrecte, indicateur de session, refus après révocation et protections Windows inchangées. |
+| P4 — Cohabitation | A12 | Bloquée jusqu'à résolution des collisions décrites dans REMOTE-IDENTITY-AUDIT.md. |
+| P5 — Distribution | Signature et intégrité, T12 dans REMOTE-V1.md | Bloquée ; aucune release et aucune diffusion sur un ordinateur réel tant que les contrôles requis ne sont pas satisfaits. |
+
+Pour chaque phase : consigner le SHA de l'artefact, la version Windows, le contrôle tenté, le résultat et un identifiant de preuve neutre. Conserver les preuves localement, sans secrets ni données personnelles. Arrêter la recette en cas d'accès inattendu, de trafic hors périmètre, de révocation inefficace ou d'effet sur un autre logiciel. La restauration de snapshot ne constitue pas un PASS de désinstallation. Aucune phase P1–P5 n'a été exécutée ici.
+
+Le profil OCI expérimental reste inactif ; l'ancienne recette VPN n'est pas une validation de cette cible. L'ouverture d'un compte Oracle ne résout pas le blocage de compatibilité. Ne pas provisionner un serveur public pour compenser une preuve manquante.
