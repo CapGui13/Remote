@@ -215,3 +215,36 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                     await close_writer(writer)
             finally:
                 await gateway.stop()
+
+    async def test_revocation_closes_all_device_streams(self):
+        # Only inert loopback echo traffic; never a desktop session.
+        clients = []
+        try:
+            for identity, role in [(self.a, 2), (self.a, 3), (self.b, 2)]:
+                reader, writer = await self.connect(identity)
+                clients.append((reader, writer))
+                writer.write(bytes([role]) + b"probe")
+                await writer.drain()
+                self.assertEqual(await asyncio.wait_for(reader.readexactly(5), 3), b"probe")
+            self.gateway.revoke(fp(self.a[0]))
+            for reader, _ in clients[:2]:
+                self.assertEqual(await asyncio.wait_for(reader.read(1), 3), b"")
+            reader, writer = clients[2]
+            writer.write(b"still")
+            await writer.drain()
+            self.assertEqual(await asyncio.wait_for(reader.readexactly(5), 3), b"still")
+        finally:
+            for _, writer in clients:
+                await close_writer(writer)
+
+    async def test_invalid_datagram_lengths_close_stream(self):
+        # A zero length and a length exceeding the UDP maximum are rejected.
+        for header in (b"\x00\x00", b"\xff\xff"):
+            with self.subTest(header=header):
+                reader, writer = await self.connect(self.b)
+                try:
+                    writer.write(b"\x04" + header)
+                    await writer.drain()
+                    self.assertEqual(await asyncio.wait_for(reader.read(1), 3), b"")
+                finally:
+                    await close_writer(writer)
