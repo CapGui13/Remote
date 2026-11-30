@@ -28,3 +28,16 @@ class RecordTests(unittest.TestCase):
     def test_unrun_with_evidence(self):
         self.data["checks"][1]["evidence"] = "VM:synthetic-example"
         with self.assertRaises(ValueError): validate(self.data)
+
+    def test_boolean_schema(self):
+        self.data["schema"] = True
+        with self.assertRaises(ValueError): validate(self.data)
+    def test_wrong_ci_reference(self):
+        self.data["checks"][0]["evidence"] = "CI:123"
+        with self.assertRaises(ValueError): validate(self.data)
+    def test_empty_ci_reference(self):
+        self.data["checks"][0]["evidence"] = "CI:"
+        with self.assertRaises(ValueError): validate(self.data)
+    def test_blocked_with_vm_evidence(self):
+        self.data["checks"][1].update(status="BLOCKED", evidence="VM:synthetic-example")
+        with self.assertRaises(ValueError): validate(self.data)
