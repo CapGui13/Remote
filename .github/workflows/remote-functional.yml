@@ -138,7 +138,10 @@ jobs:
           }
           if ($r.network_checks -ne 'NOT REQUESTED') { throw 'Unexpected network probe' }
           if ($r.remote_startup_assessment -ne 'NOT INSTALLED') { throw 'Unexpected startup status' }
-          $expectedFootprint = if ($r.rustdesk_service_present) { 'COHABITATION REVIEW REQUIRED' } else { 'NO INSTALLATION FOOTPRINT' }
+          $legacyMarker = $r.rustdesk_service_present -or $r.rustdesk_executable_present -or $r.rustdesk_registry_marker_present
+          if ($r.rustdesk_footprint_present -ne $legacyMarker) { throw 'Legacy footprint mismatch' }
+          if ($r.cohabitation_approval -cne 'NOT VALIDATED') { throw 'Unsupported cohabitation approval' }
+          $expectedFootprint = if ($legacyMarker) { 'COHABITATION REVIEW REQUIRED' } else { 'NO INSTALLATION FOOTPRINT' }
           if ($r.installation_assessment -cne $expectedFootprint) { throw 'Unexpected installation assessment' }
           if ($r.assessment_scope -cne 'READ-ONLY METADATA; NOT AN INSTALLATION OR SESSION APPROVAL') { throw 'Missing scope warning' }
           foreach ($field in 'unattended_session','windows_login_screen','reboot') {

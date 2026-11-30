@@ -23,6 +23,16 @@ $service = Get-CimInstance Win32_Service -Filter "Name='Remote'"
 $legacy = Get-Service -Name 'RustDesk' -ErrorAction SilentlyContinue
 $programDirs = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
 $exePresent = @($programDirs | Where-Object { Test-Path (Join-Path $_ 'Remote\Remote.exe') -PathType Leaf }).Count -gt 0
+# Inspect only the existence of known stock installation markers; never export values.
+$legacyExePresent = @($programDirs | Where-Object { Test-Path (Join-Path $_ 'RustDesk\RustDesk.exe') -PathType Leaf }).Count -gt 0
+$legacyRegistryPaths = @(
+    'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\RustDesk\InstallState\RustDesk',
+    'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RustDesk',
+    'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\RustDesk',
+    'Registry::HKEY_CLASSES_ROOT\.rustdesk'
+)
+$legacyRegistryPresent = @($legacyRegistryPaths | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0
+$legacyFootprint = Get-RustDeskFootprintPresent -ServicePresent ([bool]$legacy) -ExecutablePresent $legacyExePresent -RegistryPresent $legacyRegistryPresent
 $ports = @()
 if ($ServerIPv4) {
     foreach ($port in @(21115,21116,21117)) {
@@ -45,7 +55,11 @@ $r = [ordered]@{
     remote_startup_assessment = Get-RemoteStartupState -Present ([bool]$service) -State ([string]$service.State) -StartMode ([string]$service.StartMode)
     remote_executable_present = $exePresent
     rustdesk_service_present = [bool]$legacy
-    installation_assessment = Get-RemoteInstallationAssessment -ServicePresent ([bool]$service) -ExecutablePresent $exePresent -LegacyPresent ([bool]$legacy)
+    rustdesk_executable_present = $legacyExePresent
+    rustdesk_registry_marker_present = $legacyRegistryPresent
+    rustdesk_footprint_present = $legacyFootprint
+    cohabitation_approval = 'NOT VALIDATED'
+    installation_assessment = Get-RemoteInstallationAssessment -ServicePresent ([bool]$service) -ExecutablePresent $exePresent -LegacyPresent $legacyFootprint
     assessment_scope = 'READ-ONLY METADATA; NOT AN INSTALLATION OR SESSION APPROVAL'
     network_checks = if ($ServerIPv4) { 'TCP ONLY' } else { 'NOT REQUESTED' }
     tcp_results = $ports

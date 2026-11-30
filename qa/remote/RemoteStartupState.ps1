@@ -16,3 +16,10 @@ function Get-RemoteInstallationAssessment {
     if (-not $ServicePresent -and -not $ExecutablePresent) { return 'NO INSTALLATION FOOTPRINT' }
     return 'FOOTPRINT PRESENT - LIVE VALIDATION REQUIRED'
 }
+
+# Evidence of a stock RustDesk installation from conventional paths only.
+# Absence of these markers is not proof of isolation (e.g. portable/custom paths).
+function Get-RustDeskFootprintPresent {
+    param([bool]$ServicePresent, [bool]$ExecutablePresent, [bool]$RegistryPresent)
+    return ($ServicePresent -or $ExecutablePresent -or $RegistryPresent)
+}

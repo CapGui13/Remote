@@ -30,3 +30,17 @@ foreach ($case in $footprintCases) {
     if ($actual -cne $case.Expected) { throw "Expected $($case.Expected), got $actual" }
 }
 Write-Output '8 installation footprint tests passed'
+
+# Exhaust all combinations of legacy markers, without querying the host.
+foreach ($s in @($false, $true)) {
+    foreach ($e in @($false, $true)) {
+        foreach ($r in @($false, $true)) {
+            $actual = Get-RustDeskFootprintPresent -ServicePresent $s -ExecutablePresent $e -RegistryPresent $r
+            if ($actual -ne ($s -or $e -or $r)) { throw 'Incorrect RustDesk footprint classification' }
+            $assessment = Get-RemoteInstallationAssessment -ServicePresent $false -ExecutablePresent $false -LegacyPresent $actual
+            $expected = if ($s -or $e -or $r) { 'COHABITATION REVIEW REQUIRED' } else { 'NO INSTALLATION FOOTPRINT' }
+            if ($assessment -cne $expected) { throw 'Incorrect cohabitation assessment' }
+        }
+    }
+}
+Write-Output '8 additional legacy footprint cases passed'
