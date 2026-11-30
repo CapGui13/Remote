@@ -154,3 +154,5 @@ jobs:
           path: ${{ runner.temp }}/remote-windows-diagnostic.json
           if-no-files-found: error
           retention-days: 14
+
+# 2026-11-30: retry W3 after repository Actions re-enable.

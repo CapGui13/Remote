@@ -5,3 +5,5 @@ M3 checkpoint retry: correct test-only Stream::Tcp conversion; 2026-11-29.
 
 2026-11-30: W4 requested for M17/M18 localized connection refusals and translation regression test; no access or transport changes.
 Manual CI restart
+
+2026-11-30: retry W4 after repository Actions re-enable confirmed by owner.
