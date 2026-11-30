@@ -15,19 +15,19 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: remote-windows-x64-private-candidate-unsigned
-          run-id: 46322871608
+          run-id: 46373865406
           github-token: ${{ github.token }}
           path: candidate
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: remote-msi-readonly-audit
-          run-id: 46326006195
+          run-id: 46382623683
           github-token: ${{ github.token }}
           path: audit
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: remote-build-dependency-inventory
-          run-id: 46326006195
+          run-id: 46382623683
           github-token: ${{ github.token }}
           path: inventory
       - name: Correlate reports and exercise negative cases without executing packages
@@ -36,8 +36,8 @@ jobs:
           python3 - <<'PY'
           import copy, hashlib, json, re, uuid
           from pathlib import Path
-          SHA = '848f30d75bc3c8f3ee2d044255fed55d7a61b53e'
-          RUN = 46322871608
+          SHA = 'de895fdd61172f6f9538ba9328469b46a84c2c8b'
+          RUN = 46373865406
           def require(condition, message):
               if not condition:
                   raise ValueError(message)
@@ -97,7 +97,7 @@ jobs:
               else:
                   raise RuntimeError('Negative case unexpectedly passed: '+name)
           report = {
-              'candidate_run': RUN, 'candidate_commit': SHA, 'audit_run': 46326006195,
+              'candidate_run': RUN, 'candidate_commit': SHA, 'audit_run': 46382623683,
               'package_sha256': hashes, 'signature_status': state['audit']['signature_status'],
               'admin_extraction_report': 'PASS (correlated evidence, not re-executed)',
               'negative_cases_passed': [name for name,_ in cases],
