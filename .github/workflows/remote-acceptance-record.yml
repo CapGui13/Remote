@@ -18,6 +18,22 @@ jobs:
         run: |
           python3 -m unittest discover -s qa/acceptance -p 'test_*.py' -v
           python3 qa/acceptance/validate_record.py qa/acceptance/candidate-record.json > acceptance-status.json
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+          path = Path('acceptance-status.json')
+          report = json.loads(path.read_text())
+          head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          if head != os.environ['GITHUB_SHA']:
+              raise SystemExit('Validator checkout does not match workflow source')
+          report['validator_source_commit'] = head
+          report['validation_run'] = int(os.environ['GITHUB_RUN_ID'])
+          report['validator_input_sha256'] = {
+              p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+              for p in (Path('qa/acceptance/validate_record.py'), Path('qa/acceptance/test_record.py'), Path('qa/acceptance/candidate-record.json'))
+          }
+          path.write_text(json.dumps(report, indent=2) + '\n')
+          PY
           cat acceptance-status.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
