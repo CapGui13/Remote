@@ -70,3 +70,7 @@ Base ba8fb575572ca33008c4f82b6b717bb449cbea2a. Derniers workflows visibles toujo
 ## 30 novembre 2026 — reprise CI
 
 Le dernier run visible était 46326590355, au SHA 32bd202f8c5ea3ca64667c46593fe660fa4e2cee. La capture de l'onglet Actions indiquait que GitHub avait désactivé les workflows du fork ; l'utilisateur confirme les avoir réactivés. Ce lot demande W4, W3 et la recette sur un même nouveau SHA, à partir de 967196aa2a4ce308e412336a9b8832710e3dd075, sans changer le logiciel ni la logique des workflows. Résultats à constater ; aucun déploiement, fusion ni release.
+
+## 30 novembre 2026 — CI rétablie et nouveau candidat
+
+SHA de895fdd61172f6f9538ba9328469b46a84c2c8b : [W4 46373865406](https://github.com/CapGui13/Remote/actions/runs/46373865406) 6/6, [W3 46373865417](https://github.com/CapGui13/Remote/actions/runs/46373865417) 6/6, [recette 46373865502](https://github.com/CapGui13/Remote/actions/runs/46373865502) 1/1 : tous les jobs terminés avec succès. Artefact final non signé 15356038866, digest GitHub sha256:f85561efe714c3587ad2a255584d3cf6b3ab16b5e3633aa28f52e42e00c3e5d5. L'audit indépendant est repointé sur ce nouveau candidat exact ; résultat à constater avant de repointer le contrôle de cohérence. L'ancienne fiche de recette reste liée à l'ancien candidat en attendant cette chaîne de preuves. Aucune installation ni session réelle démontrée ; compatibilité serveur stricte et cohabitation Windows toujours non validées. Aucun nouveau build complet demandé.

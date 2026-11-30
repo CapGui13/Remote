@@ -18,7 +18,7 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: remote-windows-x64-private-candidate-unsigned
-          run-id: 46322871608
+          run-id: 46373865406
           github-token: ${{ github.token }}
           path: candidate
       - name: Inspect exact candidate without running its executable or MSI
@@ -29,7 +29,7 @@ jobs:
           $exe = @(Get-ChildItem candidate -File -Filter *.exe)
           if ($msi.Count -ne 1 -or $exe.Count -ne 1) { throw 'Expected one MSI and one EXE' }
           $preview = @(Get-Content candidate/PREVIEW.txt)
-          if ($preview -cnotcontains 'Source commit: 848f30d75bc3c8f3ee2d044255fed55d7a61b53e' -or $preview -cnotcontains 'Workflow run: 46322871608') { throw 'Candidate provenance mismatch' }
+          if ($preview -cnotcontains 'Source commit: de895fdd61172f6f9538ba9328469b46a84c2c8b' -or $preview -cnotcontains 'Workflow run: 46373865406') { throw 'Candidate provenance mismatch' }
           if ($preview -cnotcontains 'Both Windows CI lanes passed on this commit. Not approved for production or installation on real machines.') { throw 'Full CI gate proof missing' }
           if ($preview | Where-Object { $_ -like 'STAGING ONLY*' }) { throw 'Staging candidate rejected' }
           $manifest = @(Get-Content candidate/SHA256SUMS.txt)
@@ -76,8 +76,8 @@ jobs:
             $signature[$file.Name] = [string](Get-AuthenticodeSignature -LiteralPath $file.FullName).Status
           }
           [ordered]@{
-            source_run = 46322871608
-            source_commit = '848f30d75bc3c8f3ee2d044255fed55d7a61b53e'
+            source_run = 46373865406
+            source_commit = 'de895fdd61172f6f9538ba9328469b46a84c2c8b'
             full_ci_gate = 'PASS (same-run provenance verified)'
             properties = $properties
             payload_file_count = $files.Count
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
-          ref: 848f30d75bc3c8f3ee2d044255fed55d7a61b53e
+          ref: de895fdd61172f6f9538ba9328469b46a84c2c8b
       - name: Inventory build action pins and external download references
         shell: bash
         run: |
