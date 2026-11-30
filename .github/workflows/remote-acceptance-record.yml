@@ -1,0 +1,26 @@
+name: Remote - acceptance record validation
+on:
+  push:
+    branches: [remote/windows-v1]
+    paths: ['qa/acceptance/**', '.github/workflows/remote-acceptance-record.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Validate record structure and synthetic negative cases
+        run: |
+          python3 -m unittest discover -s qa/acceptance -p 'test_*.py' -v
+          python3 qa/acceptance/validate_record.py qa/acceptance/candidate-record.json > acceptance-status.json
+          cat acceptance-status.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: remote-acceptance-status
+          path: acceptance-status.json
+          if-no-files-found: error

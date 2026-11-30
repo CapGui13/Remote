@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "candidate": {
+    "commit": "848f30d75bc3c8f3ee2d044255fed55d7a61b53e",
+    "build_run": 46322871608,
+    "artifact": 15335791593,
+    "audit_run": 46326006195,
+    "evidence_run": 46326122720
+  },
+  "checks": [
+    {
+      "id": "A1",
+      "status": "PASS_CI",
+      "evidence": "CI:46322871608;46326006195;46326122720",
+      "os_build": null,
+      "notes": null
+    },
+    {
+      "id": "A2",
+      "status": "NOT_RUN",
+      "evidence": null,
+      "os_build": null,
+      "notes": null
+    },
+    {
+      "id": "A3",
+      "status": "NOT_RUN",
+      "evidence": null,
+      "os_build": null,
+      "notes": null
+    },
+    {
+      "id": "A4",
+      "status": "NOT_RUN",
+      "evidence": null,
+      "os_build": null,
+      "notes": null
+    },
+    {
+      "id": "A5",
+      "status": "NOT_RUN",
+      "evidence": null,
+      "os_build": null,
+      "notes": null
+    },
+    {
+      "id": "A6",
+      "status": "NOT_RUN",
+      "evidence": null,
+      "os_build": null,
+      "notes": null
+    },
+    {
+      "id": "A7",
+      "status": "NOT_RUN",
+      "evidence": null,
+      "os_build": null,
+      "notes": null
+    },
+    {
+      "id": "A8",
+      "status": "NOT_RUN",
+      "evidence": null,
+      "os_build": null,
+      "notes": null
+    },
+    {
+      "id": "A9",
+      "status": "NOT_RUN",
+      "evidence": null,
+      "os_build": null,
+      "notes": null
+    },
+    {
+      "id": "A10",
+      "status": "NOT_RUN",
+      "evidence": null,
+      "os_build": null,
+      "notes": null
+    },
+    {
+      "id": "A11",
+      "status": "NOT_RUN",
+      "evidence": null,
+      "os_build": null,
+      "notes": null
+    },
+    {
+      "id": "A12",
+      "status": "NOT_RUN",
+      "evidence": null,
+      "os_build": null,
+      "notes": null
+    }
+  ],
+  "scope": "AUTHORIZED_ISOLATED_TEST_ONLY",
+  "production_approval": false
+}
