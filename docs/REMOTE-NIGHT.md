@@ -78,3 +78,7 @@ SHA de895fdd61172f6f9538ba9328469b46a84c2c8b : [W4 46373865406](https://github.c
 ## 30 novembre 2026 — audit indépendant du candidat renouvelé
 
 [Run 46382623683](https://github.com/CapGui13/Remote/actions/runs/46382623683) : 2/2 jobs réussis. Audit MSI en lecture seule et inventaire des dépendances terminés pour le candidat non signé du run 46373865406 (SHA de895fdd61172f6f9538ba9328469b46a84c2c8b). Rapports disponibles : 15358519150 (MSI) et 15358753746 (inventaire). Le contrôle de cohérence est repointé vers ces références exactes et demandé ; résultat à constater. Pas d'exécution des installateurs, pas de nouveau build complet ni d'approbation de mise en production.
+
+## 30 novembre 2026 — chaîne de preuves du nouveau candidat
+
+[Contrôle 46382952341](https://github.com/CapGui13/Remote/actions/runs/46382952341) : 1/1 réussi, rapport 15359426165 disponible. Les 16 jobs des cinq runs (W4 6, W3 6, recette 1, audit 2, cohérence 1) sont verts ; la recette initiale validait encore la fiche historique. La fiche de recette est désormais repointée sur le candidat de895fdd61172f6f9538ba9328469b46a84c2c8b, artefact 15356038866, et sa chaîne de preuves vérifiée. A1 reste PASS_CI ; A2 à A12 restent NOT_RUN, aucune preuve VM reportée ni approbation de production. Une validation structurelle de la fiche actualisée est demandée. Aucun changement de binaire, de transport, d'autorisation ou d'installation. Compatibilité serveur stricte, signature, cohabitation et recette réelle toujours ouvertes.
