@@ -22,3 +22,9 @@ Le cache fichier vcpkg stocke les archives de paquets compilés dans un réperto
 ## Limites
 
 W1 teste le stockage candidat en contexte utilisateur ordinaire, mais pas les ACL du chemin de production, le vrai appel platform de RustDesk, ni LocalSystem après redémarrage. W2 ne compile pas la page complète ni le menu d'approbation, qui restent testés dans W4. W3 ne teste pas une session de contrôle à distance réelle. Aucune régression ne doit être masquée pour gagner du temps.
+
+## Diagnostic d'installation et validation du candidat
+
+Le diagnostic local distingue l'absence de traces d'installation, les traces incohérentes et les cas nécessitant une revue de cohabitation RustDesk. La présence d'un fichier et d'un service ne prouve ni le bon fonctionnement ni une autorisation de session. Les huit combinaisons sont testées sur des données synthétiques ; le runner Windows propre vérifie l'absence de prétention à un essai réel.
+
+W4 parallèle validé : run 46322871608 (6/6), artefact candidat 15335791593 ; audit indépendant 46326006195 (2/2), cohérence des preuves 46326122720 (1/1). Les deux voies sont obligatoires avant la validation CI du paquet. Le benchmark avec cache (46320379672) a duré 23 min 13 s contre 29 min 49 s pour la compilation classique 46291372736, mesurés du premier au dernier job. Les temps peuvent varier. Candidat non signé ; aucun essai réel ni approbation de production.

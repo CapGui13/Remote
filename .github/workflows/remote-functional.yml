@@ -138,6 +138,12 @@ jobs:
           }
           if ($r.network_checks -ne 'NOT REQUESTED') { throw 'Unexpected network probe' }
           if ($r.remote_startup_assessment -ne 'NOT INSTALLED') { throw 'Unexpected startup status' }
+          $expectedFootprint = if ($r.rustdesk_service_present) { 'COHABITATION REVIEW REQUIRED' } else { 'NO INSTALLATION FOOTPRINT' }
+          if ($r.installation_assessment -cne $expectedFootprint) { throw 'Unexpected installation assessment' }
+          if ($r.assessment_scope -cne 'READ-ONLY METADATA; NOT AN INSTALLATION OR SESSION APPROVAL') { throw 'Missing scope warning' }
+          foreach ($field in 'unattended_session','windows_login_screen','reboot') {
+            if ($r.$field -cne 'NOT TESTED') { throw 'Unsupported live-test claim' }
+          }
       - name: Upload diagnostic self-test
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
