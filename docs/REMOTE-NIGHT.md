@@ -29,3 +29,20 @@ Compilation de référence réussie : [run 46085213792](https://github.com/CapGu
 
 ## Recette
 Voir [REMOTE-V1.md](REMOTE-V1.md) pour les 12 tests physiques bloquants. Le workflow ne peut pas les simuler ni corriger seul un échec.
+
+
+## 30 novembre 2026 — M20/M21 : récupération et critères d'arrêt
+
+Référence vérifiée : branche au SHA 32bd202f8c5ea3ca64667c46593fe660fa4e2cee. Les runs [dossier de recette](https://github.com/CapGui13/Remote/actions/runs/46326590355), [fonctionnel](https://github.com/CapGui13/Remote/actions/runs/46326388957), [cohérence](https://github.com/CapGui13/Remote/actions/runs/46326122720), [audit](https://github.com/CapGui13/Remote/actions/runs/46326006195) et [candidat](https://github.com/CapGui13/Remote/actions/runs/46322871608) sont terminés avec succès. Aucun build en cours parmi ces runs.
+
+### Procédure de récupération à valider sur VM jetable (non exécutée)
+
+| Incident observé | Action de confinement et critère de reprise |
+|---|---|
+| Empreinte du paquet différente du manifeste | Ne pas exécuter le paquet ; conserver uniquement les références non sensibles et reprendre avec un artefact vérifié. |
+| Installation incomplète ou conflit avec RustDesk | Isoler la VM, conserver le diagnostic local sans secrets, restaurer le snapshot initial ; ne pas supprimer manuellement des composants partagés. |
+| Connexion inattendue ou révocation inefficace | Déconnecter le réseau de test, interrompre les essais, retirer les autorisations de test ; aucune reprise avant analyse et validation du refus d'accès. |
+| Identité ou certificat compromis | Considérer les identités de test concernées comme invalides ; ne pas réutiliser leurs secrets ni restaurer une autorisation révoquée depuis une sauvegarde. |
+| Échec de désinstallation | Garder la VM isolée, relever les écarts sans données personnelles et restaurer le snapshot ; ne pas déclarer A10 réussi. |
+
+Prévoir un snapshot propre avant toute installation, une console locale indépendante du logiciel, et un réseau isolé sans données personnelles. Le retour au snapshot ne prouve pas une désinstallation réussie. Les preuves A2–A12 restent NOT RUN. Cette passe documentaire ne modifie aucun binaire ni mécanisme d'accès et ne nécessite pas de compilation. M20/M21 restent partiels. M15/M16 : incompatibilité du profil OCI strict avec le serveur OSS et absence de validation de bout en bout ; aucune activation. Prochaine passe : revue défensive des critères de refus et des limites du laboratoire, sans exposition réseau.
